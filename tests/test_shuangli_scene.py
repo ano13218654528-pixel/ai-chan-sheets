@@ -25,6 +25,41 @@ class SceneTests(unittest.TestCase):
             self.assertIn(phrase, review)
         self.assertIn("未验收", result["status"])
 
+    def test_hair_and_wing_proportions(self):
+        prompts = scene.ROOT / scene.BASE / "提示词"
+        for path in prompts.glob("*.json"):
+            if path.stem.split("_")[0] not in scene.PARTS:
+                continue
+            source = json.loads(path.read_text(encoding="utf-8"))["prompt"]
+            with self.subTest(file=path.name):
+                self.assertIn("骨盆附近", source)
+                self.assertIn("80%", source)
+                self.assertNotRegex(source, "长度到脚踝|垂到脚踝|垂到小腿|巨大的龙翼")
+        for view in scene.VIEWS:
+            prompt = plan("--view", view)["prompt"]
+            self.assertIn("自然垂至骨盆附近", prompt)
+            self.assertEqual(prompt.count("80%"), 1)
+            self.assertIn("激动时比平时多展开", prompt)
+        self.assertNotIn("骨盆附近", plan("--frame", "头像")["prompt"])
+
+    def test_wing_pose_only_changes_opening(self):
+        rest = plan("--wing-pose", "日常")
+        excited = plan("--wing-pose", "激动")
+        self.assertIn("轻收", rest["prompt"])
+        self.assertIn("多展开一些", excited["prompt"])
+        self.assertNotIn("轻收", excited["prompt"])
+        self.assertEqual(rest["selected"], excited["selected"])
+        for sample in (rest, excited):
+            self.assertIn("80%", sample["prompt"])
+            self.assertIn("翼骨长度不随情绪改变", sample["prompt"])
+            self.assertIn("同侧肩胛", sample["prompt"])
+        off = plan("--wings", "画外", "--wing-pose", "激动")["prompt"]
+        self.assertNotIn("80%", off)
+        self.assertNotIn("多展开一些", off)
+        special = plan("--outfit", "解放态")["prompt"]
+        self.assertIn("双翼高展", special)
+        self.assertNotIn("放松轻收", special)
+
     def test_counts_follow_framing(self):
         for wings, tail in itertools.product(("入画", "画外"), repeat=2):
             result = plan("--frame", "半身", "--wings", wings, "--tail", tail)

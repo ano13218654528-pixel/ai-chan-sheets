@@ -111,8 +111,16 @@ def build(args, root=ROOT):
                      "双翼展开面的横轴与双肩连线在三维空间中严格平行，随上半身同步转向、俯仰和侧倾。"
                      "两翼均须可辨，禁止共用脊柱中央一点、腰部长翼、悬空或脱离肩线平铺。"
                      "白色翼骨呈流畅长弧，关节轻描，" + use("D04"))
-        if args.outfit not in ("静谧态", "解放态"):
-            lines.append("未指定展翼动作时，双翼自然放松、半收。")
+        lines.append("与旧版参考图按相同身高和姿态比较，每翼从同侧肩胛起等比缩至原线性尺寸的 80%。"
+                     "保持翼根位置，开合只改变角度，翼骨长度不随情绪改变。")
+        if args.outfit != "解放态":
+            if args.wing_pose == "激动":
+                lines.append("激动时双翼比平时多展开一些，仍留有余量。")
+            elif args.wing_pose == "日常":
+                lines.append("日常双翼放松，稍向后轻收。")
+            else:
+                lines.append("未指定动作时，日常双翼放松轻收，情绪激动时比平时多展开一些。")
+        checks.append("双翼比例与动作：同姿态核对新版尺寸，日常轻收，激动时舒展，避免逐帧缩小。")
         if args.view not in ("正面", "背面"):
             lines.append("依肩膀远近确定两翼，近翼随近肩舒展，投影较宽，翼骨和翼膜更清晰。"
                          "远翼随远肩后转，骨膜一起明显缩短，部分被躯干遮挡，从远肩后探出，"
@@ -140,6 +148,9 @@ def build(args, root=ROOT):
         checks.append("龙尾画外，检查裙边和画面边缘有无孤立尾段。")
     lines.append("一对白色分节角，" + use("D03") + "。银白长发带淡紫阴影，" +
                  use("D07") + "。发顶顺垂，中段宽束交叠，下段内外错卷。精灵尖耳。")
+    if not portrait:
+        lines.append("银白长卷发自然垂至骨盆附近，发梢蓬松外卷。按构图自然裁切。")
+        checks.append("发尾入画时核对骨盆附近的自然落点，区分发束、长披和水袖。")
     lines.append("角色左侧鬓边佩戴以" + use("D01") + "发饰。耳坠自上而下为" + use("D06") + "。")
     checks.append("双角、尖耳各一对，分别接回头部，允许透视缩短和自然遮挡。发束有层次，花结按人物左右核对。")
     if portrait and args.outfit in ("静谧态", "解放态"):
@@ -161,8 +172,6 @@ def build(args, root=ROOT):
         ref("静谧态三视图", BASE / "霜璃_群星礼装_静谧态双星轨仪三视图.png")
         ref("腰环与腕饰", BASE / "霜璃_静谧态_双星轨仪定稿.png")
         lines.append("群星礼装静谧态，左臂月牙，腰间一大一小实体双环交叉成 X，保留两朵白玫瑰。")
-        if wings:
-            lines.append("双翼半收。")
         checks.append("按静谧态定稿核对双星轨仪与手镯。")
     elif args.outfit == "解放态":
         ref("解放态三视图", BASE / "霜璃_群星礼装_解放态星尘环三视图.png")
@@ -222,6 +231,8 @@ def parse(argv=None):
     expr.add_argument("--custom-expression", help="用户指定的表情，替代 B 组")
     for opt in ("--wings", "--tail"):
         p.add_argument(opt, choices=["自动", "入画", "画外"], default="自动")
+    p.add_argument("--wing-pose", choices=("自动", "日常", "激动"), default="自动",
+                   help="指定双翼开合，默认依场景处理。画外不生效，解放态保留高展。")
     p.add_argument("--outfit", default="常服", help="常服、静谧态、解放态或明确指定的换装")
     p.add_argument("--scene", default="", help="仅填写环境与动作，视角、取景与表情使用独立参数")
     return p.parse_args(argv)
