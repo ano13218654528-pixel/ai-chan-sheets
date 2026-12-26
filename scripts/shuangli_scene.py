@@ -176,6 +176,11 @@ def build(args, root=ROOT):
     ref("角色三视图", THREE)
     lines.append(f"成年白龙娘霜璃，{args.frame}构图，{angle}。按可见角度核对" +
                  "、".join(use(x) for x in view.split()) + "。")
+    if full:
+        lines.append("霜璃人形净身高 168 厘米，赤足直立为 7.5 头身。头长从头顶到下巴下缘，"
+                     "不计龙角、呆毛、蓬松发量和鞋跟。按实际动作与透视表现，保持原脸型。")
+        checks.append("霜璃直立一头长约 22.4 厘米。核对身体比例时考虑鞋跟、关节弯曲和透视，"
+                      "避免单独拉长小腿或压缩头部。")
     checks.append("逐人核对入画的四肢。沿关节追到手脚，每手五指，遮挡处不补出额外指尖。")
     if wings:
         index = json.loads((root / BASE / "龙翼透视参考索引.json").read_text(encoding="utf-8"))

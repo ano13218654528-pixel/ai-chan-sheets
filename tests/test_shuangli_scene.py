@@ -14,6 +14,15 @@ def plan(*args, root=scene.ROOT):
 
 
 class SceneTests(unittest.TestCase):
+    def test_human_proportions_follow_framing(self):
+        for outfit in ("常服", "静谧态", "解放态"):
+            for frame in ("全身", "半身", "头像"):
+                with self.subTest(outfit=outfit, frame=frame):
+                    result = plan("--frame", frame, "--outfit", outfit)
+                    for phrase in ("净身高 168 厘米", "7.5 头身", "不计龙角、呆毛、蓬松发量和鞋跟"):
+                        self.assertEqual(phrase in result["prompt"], frame == "全身")
+                    self.assertEqual("22.4 厘米" in "".join(result["review"]), frame == "全身")
+
     def test_technique_selection_leaves_scene_and_character_intact(self):
         for scene_text, expected in (("普通夜景", "第一种"), ("早晨散步", "第一种"),
                                      ("早安", "第二种"), ("互道晚安", "第二种"),
