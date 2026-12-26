@@ -14,6 +14,21 @@ def plan(*args, root=scene.ROOT):
 
 
 class SceneTests(unittest.TestCase):
+    def test_technique_selection_only_changes_brushwork(self):
+        for scene_text, expected in (("普通夜景", "第一种"), ("早晨散步", "第一种"),
+                                     ("早安", "第二种"), ("互道晚安", "第二种"),
+                                     ("羞涩", "第二种"), ("特殊互动", "第二种")):
+            with self.subTest(scene=scene_text):
+                args = ("--scene", scene_text)
+                auto = plan(*args)
+                self.assertEqual(auto, plan(*args, "--technique", expected))
+                line = "绘画技法：" + scene.TECHNIQUES[expected] + "\n"
+                self.assertIn(line, auto["prompt"])
+                auto["prompt"] = auto["prompt"].replace(line, "")
+                self.assertEqual(auto, plan(*args, "--technique", "自定"))
+        self.assertIn(scene.TECHNIQUES["第二种"], plan("--expression", "害羞")["prompt"])
+        self.assertIn(scene.TECHNIQUES["第一种"], plan("--scene", "晚安", "--technique", "第一种")["prompt"])
+
     def test_window_sparrow_checks_both_directions(self):
         result = plan("--view", "左侧", "--expression", "鼓腮", "--frame", "全身",
                       "--scene", "雪天的窗边，霜璃微微俯身，鼓着脸颊看偷吃苹果派的圆滚滚小麻雀。")

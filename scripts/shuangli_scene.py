@@ -44,6 +44,21 @@ for i, face in enumerate(FACES, 1):
     PARTS[f"B{i:02}"] = f"本张表情为「{face}」：([^。]+)"
 
 
+TECHNIQUES = {
+    "第一种": "以细长连贯的曲线概括轮廓，起收笔渐细。先整块平涂，再沿形体分面叠色，保留干净的色块边界，只在转折处轻轻晕开。细节用几笔有疏密的短线点到为止。",
+    "第二种": "用轻细的长短线穿插勾形，主线旁留少量断线和复线。薄薄叠色，让下层笔触隐约可见。局部顺着曲面铺细密的短排线，穿插疏松的弧线，边缘自然断续。",
+}
+
+
+def drawing_method(args):
+    choice = getattr(args, "technique", "自动")
+    if choice == "自动":
+        context = " ".join(filter(None, (args.scene, args.expression, args.custom_expression)))
+        special = re.search(r"早安|晚安|道早|问早|特殊互动|特别互动|羞涩|害羞|羞怯|羞赧|不好意思", context)
+        choice = "第二种" if special else "第一种"
+    return TECHNIQUES.get(choice)
+
+
 def load_parts(root):
     parts, sources = {}, {}
     for path in sorted((root / BASE / "提示词").glob("*.json")):
@@ -200,6 +215,9 @@ def build(args, root=ROOT):
                 emotion = emotion.replace("，五官完全对称", "").replace("直视前方", "")
             lines.append(face + "，" + emotion + "。")
         checks.append("眉、眼、唇传达目标神态，表情变化不改变眼型、脸型或视角。")
+    method = drawing_method(args)
+    if method:
+        lines.append("绘画技法：" + method)
     if args.scene:
         lines.append("场景与动作：" + args.scene)
     # 这些图片可按任务重点加入，单独列出，避免把路径误当成已传入的附件。
@@ -234,6 +252,8 @@ def parse(argv=None):
     p.add_argument("--wing-pose", choices=("自动", "日常", "激动"), default="自动",
                    help="指定双翼开合，默认依场景处理。画外不生效，解放态保留高展。")
     p.add_argument("--outfit", default="常服", help="常服、静谧态、解放态或明确指定的换装")
+    p.add_argument("--technique", choices=("自动", *TECHNIQUES, "自定"), default="自动",
+                   help="只选择线条与上色技法。自定时留给当次要求填写。")
     p.add_argument("--scene", default="", help="仅填写环境与动作，视角、取景与表情使用独立参数")
     return p.parse_args(argv)
 
