@@ -58,6 +58,13 @@ def load_parts(root):
         if not sep or not match:
             raise ValueError(f"{code} 原文结构已变，请重新核对摘取范围")
         parts[code] = match.group(1 if code.startswith("B") else 0)
+        # D04/D05 与独立部件图共用结构描述，跳过白底、摆放等展示指令。
+        if code in {"D04", "D05"}:
+            rules = [line.removeprefix("【数量与连续性】").strip()
+                     for line in task.splitlines() if line.startswith("【数量与连续性】")]
+            if len(rules) != 1 or not rules[0]:
+                raise ValueError(f"{code} 数量与连续性规则缺失、为空或重复")
+            parts[code] += "。" + rules[0]
         sources[code] = {
             "path": path.relative_to(root).as_posix(),
             "git_blob": hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest(),
@@ -94,30 +101,40 @@ def build(args, root=ROOT):
     ref("角色三视图", THREE)
     lines.append(f"成年白龙娘霜璃，{args.frame}构图，{angle}。按可见角度核对" +
                  "、".join(use(x) for x in view.split()) + "。")
-    checks.append("肩线、骨盆、关节与支撑关系自然，手指数量和遮挡正确。")
+    checks.append("逐人核对入画的四肢。沿关节追到手脚，每手五指，遮挡处不补出额外指尖。")
     if wings:
         index = json.loads((root / BASE / "龙翼透视参考索引.json").read_text(encoding="utf-8"))
         ref("六视角透视基准", index["reference_image"]["path"])
         ref("翼根与翼膜", index["wing_detail"]["path"])
-        lines.append("仅一对独立的修长蝠形龙翼，左右翼根各接同侧上背肩胛，随肩线转动。"
+        lines.append("修长的蝠形龙翼，左右翼根各接同侧上背肩胛，随肩线转动。"
                      "近翼轮廓完整，远翼保留独立翼尖、连续翼骨与相连翼膜。"
-                     + use("D04") + "，白色翼骨支撑半透明淡紫翼膜。")
+                     "白色翼骨支撑半透明淡紫翼膜。" + use("D04"))
         if args.view not in ("正面", "背面"):
-            lines.append("近翼较宽，远翼连骨带膜一同缩短，前后错开，避免镜像平铺。")
-        checks.append("两处翼根可追溯到上背，翼骨不接臂环。逐翼检查翼尖、翼骨和翼膜连续性。")
+            lines.append("近翼较宽，远翼连骨带膜一同缩短，在近翼轮廓外留出一块连贯的远翼轮廓。")
+        checks.extend([
+            "龙翼数量：仅左、右两翼。数翼根和翼腕，勿把同一翼的多根翼指当作多翼。",
+            "龙翼连续性：从左右肩胛分别追到翼腕、翼指和翼膜，翼骨不接臂环。"
+            "反查头后、肩旁的每片翼膜，无法归入两翼或只见孤立翼尖即不通过。",
+        ])
     else:
         lines.append("双翼在取景范围外。")
+        checks.append("双翼画外，检查头后和肩旁有无误入画的翼爪或翼膜。")
     if tail:
         ref("完整龙尾", DETAIL / "D05_龙尾全貌.webp")
-        lines.append("一条尾从腰臀后方弯出，" + use("D05") +
-                     "，菱形白鳞错叠，背棘渐小，月牙形长钩内缘有一枚短回刺。")
-        checks.append("尾巴与裙摆、头发和腿各自连续，尾尖可见时检查短回刺。")
+        lines.append("尾根在腰臀后方，菱形白鳞错叠，" + use("D05") +
+                     "尾巴自然弯成开阔的弧线，避免自交。经过裙摆或长发遮挡时，两端粗细与切线接续。")
+        checks.extend([
+            "龙尾数量：一个尾根、一条尾身、一个尾尖。短回刺紧贴尾钩内缘，不能另接一条尾身。",
+            "龙尾连续性：从腰臀沿尾身追到钩尖，再逆向核对。遮挡两侧的粗细、切线、鳞列和背棘"
+            "都要接得上。出现分叉、悬空尾尖或无法接续的第二段尾身即不通过。",
+        ])
     else:
         lines.append("尾巴在画外。")
+        checks.append("龙尾画外，检查裙边和画面边缘有无孤立尾段。")
     lines.append("一对白色分节角，" + use("D03") + "。银白长发带淡紫阴影，" +
                  use("D07") + "。发顶顺垂，中段宽束交叠，下段内外错卷。精灵尖耳。")
     lines.append("角色左侧鬓边佩戴以" + use("D01") + "发饰。耳坠自上而下为" + use("D06") + "。")
-    checks.append("双角长度一致，尖耳无变形。发束有层次，花结位置按人物左右核对。")
+    checks.append("双角、尖耳各一对，分别接回头部，允许透视缩短和自然遮挡。发束有层次，花结按人物左右核对。")
     if portrait and args.outfit in ("静谧态", "解放态"):
         ref("群星礼装领口", BASE / ("霜璃_群星礼装_静谧态双星轨仪三视图.png"
                                  if args.outfit == "静谧态" else "霜璃_群星礼装_解放态星尘环三视图.png"))

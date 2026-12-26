@@ -14,6 +14,57 @@ def plan(*args, root=scene.ROOT):
 
 
 class SceneTests(unittest.TestCase):
+    def test_window_sparrow_checks_both_directions(self):
+        result = plan("--view", "左侧", "--expression", "鼓腮", "--frame", "全身",
+                      "--scene", "雪天的窗边，霜璃微微俯身，鼓着脸颊看偷吃苹果派的圆滚滚小麻雀。")
+        for phrase in ("只有两只龙翼", "每片翼膜", "只有一条龙尾", "不分叉", "唯一的尾尖"):
+            self.assertEqual(result["prompt"].count(phrase), 1)
+        review = "\n".join(result["review"])
+        for phrase in ("龙翼数量", "龙翼连续性", "龙尾数量", "龙尾连续性",
+                       "反查头后、肩旁", "逆向核对", "无法接续", "每手五指"):
+            self.assertIn(phrase, review)
+        self.assertIn("未验收", result["status"])
+
+    def test_counts_follow_framing(self):
+        for wings, tail in itertools.product(("入画", "画外"), repeat=2):
+            result = plan("--frame", "半身", "--wings", wings, "--tail", tail)
+            for mode, code, rule, outside in (
+                (wings, "D04", "每片翼膜", "双翼画外"),
+                (tail, "D05", "唯一的尾尖", "龙尾画外"),
+            ):
+                self.assertEqual(code in result["selected"], mode == "入画")
+                self.assertEqual(rule in result["prompt"], mode == "入画")
+                self.assertEqual(outside in "".join(result["review"]), mode == "画外")
+
+    def test_active_templates_agree_and_reach_scene(self):
+        result = plan()
+        prompts = scene.ROOT / scene.BASE / "提示词"
+        for code in ("A01", "A02", "A03", "D04", "D05"):
+            path = next(prompts.glob(code + "_*.json"))
+            prompt = json.loads(path.read_text(encoding="utf-8"))["prompt"]
+            self.assertNotIn("龙翼只画靠近", prompt)
+            marker = "【数量与连续性】"
+            self.assertEqual(prompt.count(marker), 1)
+            if code.startswith("D"):
+                self.assertIn(prompt.split(marker)[1].splitlines()[0], result["prompt"])
+
+    def test_missing_or_duplicate_continuity_rule(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            prompts = root / scene.BASE / "提示词"
+            shutil.copytree(scene.ROOT / scene.BASE / "提示词", prompts)
+            for code in ("D04", "D05"):
+                path = next(prompts.glob(code + "_*.json"))
+                original = path.read_text(encoding="utf-8")
+                data = json.loads(original)
+                before, marker, body = data["prompt"].partition("【数量与连续性】")
+                for rule in ("", marker, marker + body + "\n" + marker + body):
+                    data["prompt"] = before + rule
+                    path.write_text(json.dumps(data), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, code):
+                        plan(root=root)
+                path.write_text(original, encoding="utf-8")
+
     def test_side_pout(self):
         result = plan("--view", "左侧", "--expression", "鼓腮")
         self.assertEqual(set(result["selected"]), {
