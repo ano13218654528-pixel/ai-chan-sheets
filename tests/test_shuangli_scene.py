@@ -14,7 +14,7 @@ def plan(*args, root=scene.ROOT):
 
 
 class SceneTests(unittest.TestCase):
-    def test_technique_selection_only_changes_brushwork(self):
+    def test_technique_selection_leaves_scene_and_character_intact(self):
         for scene_text, expected in (("普通夜景", "第一种"), ("早晨散步", "第一种"),
                                      ("早安", "第二种"), ("互道晚安", "第二种"),
                                      ("羞涩", "第二种"), ("特殊互动", "第二种")):
@@ -25,9 +25,27 @@ class SceneTests(unittest.TestCase):
                 line = "绘画技法：" + scene.TECHNIQUES[expected] + "\n"
                 self.assertIn(line, auto["prompt"])
                 auto["prompt"] = auto["prompt"].replace(line, "")
+                if expected == "第二种":
+                    light, = (s for s in auto["prompt"].splitlines() if s.startswith("场景光影："))
+                    auto["prompt"] = auto["prompt"].replace(light + "\n", "")
                 self.assertEqual(auto, plan(*args, "--technique", "自定"))
         self.assertIn(scene.TECHNIQUES["第二种"], plan("--expression", "害羞")["prompt"])
         self.assertIn(scene.TECHNIQUES["第一种"], plan("--scene", "晚安", "--technique", "第一种")["prompt"])
+
+    def test_lighting_only_for_special_interactions(self):
+        for hour, period in zip((6, 9, 12, 15, 17, 18, 23), scene.LIGHTS):
+            with self.subTest(period=period):
+                opts = ("--story-time", f"{hour:02}:30")
+                self.assertIn("场景光影：" + period, plan("--scene", "投喂", *opts)["prompt"])
+                self.assertNotIn("场景光影", plan("--scene", "画画", *opts)["prompt"])
+        for text, period in (("早安", "清晨"), ("互道晚安", "夜间"), ("夕阳下投喂", "黄昏"),
+                             ("下午 3:30 投喂", "午后"), ("上午害羞", "上午")):
+            self.assertIn("场景光影：" + period, plan("--scene", text)["prompt"])
+        self.assertIn("场景光影：午后", plan("--scene", "晚安", "--story-time", "午后")["prompt"])
+        self.assertIn("场景光影：烛光", plan("--scene", "晚安", "--light", "烛光")["prompt"])
+        self.assertNotIn("场景光影", plan("--technique", "第一种", "--scene", "投喂")["prompt"])
+        self.assertIn("漫射光", plan("--scene", "阴天黄昏投喂")["prompt"])
+        self.assertIn("仅按场景", plan("--scene", "黄昏只开台灯投喂")["prompt"])
 
     def test_window_sparrow_checks_both_directions(self):
         result = plan("--view", "左侧", "--expression", "鼓腮", "--frame", "全身",

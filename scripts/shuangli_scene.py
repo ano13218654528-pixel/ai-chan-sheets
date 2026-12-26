@@ -1,5 +1,6 @@
 """为霜璃场景插画组合现用提示词。只出草稿、参考图清单和检查项。"""
 import argparse
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -54,9 +55,67 @@ def drawing_method(args):
     choice = getattr(args, "technique", "自动")
     if choice == "自动":
         context = " ".join(filter(None, (args.scene, args.expression, args.custom_expression)))
-        special = re.search(r"早安|晚安|道早|问早|特殊互动|特别互动|羞涩|害羞|羞怯|羞赧|不好意思", context)
+        special = re.search(r"早安|晚安|道早|问早|投喂|喂我吃|喂她吃|喂霜璃吃|特殊互动|特别互动|羞涩|害羞|羞怯|羞赧|不好意思", context)
         choice = "第二种" if special else "第一种"
     return TECHNIQUES.get(choice)
+
+
+# 时段只给出绘画建议，剧情和现场光源优先。
+LIGHTS = {
+    "清晨": "晨光低斜，淡金色受光面过渡到清凉的柔影。",
+    "上午": "自然光清透，用环境反光提亮背光面。",
+    "正午": "天光明亮，直射处投影较短，遮挡边缘清晰。",
+    "午后": "光线渐斜，暖色受光面与拉长的投影相呼应。",
+    "黄昏": "低角度暖金光与冷灰暗部相衬，逆光处细描轮廓，透过遮挡才有细碎光斑。",
+    "傍晚": "日落后蓝紫色天光渐弱，与已有的室内暖灯自然过渡。",
+    "夜间": "压低环境亮度，按可见的月光或实际灯光局部照亮，保留暗部层次。",
+}
+PERIODS = {
+    "清晨": "清晨|早晨|早上|晨曦|日出|黎明",
+    "上午": "上午",
+    "正午": "中午|正午",
+    "午后": "下午|午后",
+    "黄昏": "黄昏|夕阳|落日|日落时|日落前|夕照|暮光",
+    "傍晚": "傍晚|日落后|蓝调时刻",
+    "夜间": "晚上|夜间|夜里|夜晚|深夜|半夜|夜景|午夜|凌晨|入夜|睡前",
+}
+
+
+def story_period(text):
+    clock = re.search(r"(?<!\d)([01]?\d|2[0-3])[:：]([0-5]\d)(?!\d)", text)
+    if clock:
+        hour = int(clock[1])
+        if 1 <= hour < 12 and re.search("下午|午后|晚上|傍晚|黄昏", text[:clock.start()]):
+            hour += 12
+    else:
+        for period, words in PERIODS.items():
+            if re.search(words, text):
+                return period
+        if re.search("早安|道早|问早", text):
+            return "清晨"
+        if "晚安" in text:
+            return "夜间"
+        hour = datetime.now(timezone(timedelta(hours=8))).hour
+    for start, name in ((19, "夜间"), (18, "傍晚"), (17, "黄昏"), (14, "午后"),
+                        (11, "正午"), (8, "上午"), (5, "清晨")):
+        if hour >= start:
+            return name
+    return "夜间"
+
+
+def scene_light(args):
+    if args.light.strip():
+        return args.light.strip()
+    context = " ".join(filter(None, (args.scene, args.custom_expression)))
+    period = story_period(args.story_time or context)
+    if re.search("无窗|遮光帘|拉紧窗帘|只开|只点|仅靠|仅有.*灯|只用.*光", args.scene):
+        guide = "仅按场景内实际可用的光源塑形，不额外添加窗光、月光或灯具。"
+    elif re.search("阴天|雨天|下雨|雨中|雨夜|浓雾|阴雨|多云|下雪", args.scene):
+        guide = "天光受天气削弱，按时段调节漫射光，室内以现有灯具为准，避免直射光斑。"
+    else:
+        guide = LIGHTS[period]
+    return (f"{period}。{guide} 以指定光源为先，按季节、天气、窗向和人物朝向调整。"
+            "亮边、反光和投影须与光源一致，保留细线和排线。")
 
 
 def load_parts(root):
@@ -218,6 +277,8 @@ def build(args, root=ROOT):
     method = drawing_method(args)
     if method:
         lines.append("绘画技法：" + method)
+    if method == TECHNIQUES["第二种"]:
+        lines.append("场景光影：" + scene_light(args))
     if args.scene:
         lines.append("场景与动作：" + args.scene)
     # 这些图片可按任务重点加入，单独列出，避免把路径误当成已传入的附件。
@@ -253,7 +314,9 @@ def parse(argv=None):
                    help="指定双翼开合，默认依场景处理。画外不生效，解放态保留高展。")
     p.add_argument("--outfit", default="常服", help="常服、静谧态、解放态或明确指定的换装")
     p.add_argument("--technique", choices=("自动", *TECHNIQUES, "自定"), default="自动",
-                   help="只选择线条与上色技法。自定时留给当次要求填写。")
+                   help="第二种附带随场景调整的光影。自定时留给当次要求填写。")
+    p.add_argument("--story-time", default="", help="第二种画法的剧情时间，如清晨、黄昏或 17:30")
+    p.add_argument("--light", default="", help="第二种画法单次指定的光影，覆盖时段建议")
     p.add_argument("--scene", default="", help="仅填写环境与动作，视角、取景与表情使用独立参数")
     return p.parse_args(argv)
 
