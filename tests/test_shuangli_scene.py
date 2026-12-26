@@ -133,13 +133,20 @@ class SceneTests(unittest.TestCase):
                         plan(root=root)
                 path.write_text(original, encoding="utf-8")
 
+    def test_tail_tip_has_one_smooth_point(self):
+        for view in ("正面", "左侧", "背面", "斜前", "回眸"):
+            with self.subTest(view=view):
+                result = plan("--view", view, "--tail", "入画")
+                self.assertIn("内缘平滑，只有一个尖端", result["prompt"])
+                self.assertNotRegex(result["prompt"], "回刺|倒钩|月牙形长钩")
+
     def test_side_pout(self):
         result = plan("--view", "左侧", "--expression", "鼓腮")
         self.assertEqual(set(result["selected"]), {
             "A02", "B05", "C01", "C02", "C03", "C04", "D01", "D02", "D03",
             "D04", "D05", "D06", "D07",
         })
-        for part in ("两颊鼓起", "肩胛", "连续翼骨", "细高跟鞋", "内缘有一枚短回刺"):
+        for part in ("两颊鼓起", "肩胛", "连续翼骨", "细高跟鞋", "背棘在尾尖前收住", "淡紫尾尖自然上翘，内缘平滑"):
             self.assertIn(part, result["prompt"])
         self.assertIn("六视角透视基准", [x["role"] for x in result["references"]])
         self.assertIn("未生成", result["status"])
