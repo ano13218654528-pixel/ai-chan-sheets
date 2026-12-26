@@ -1,0 +1,89 @@
+"""从仓库根目录执行 python3 -m unittest discover -s tests -p test_shuangli_scene.py"""
+import itertools
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts import shuangli_scene as scene
+
+
+def plan(*args, root=scene.ROOT):
+    return scene.build(scene.parse(args), root=root)
+
+
+class SceneTests(unittest.TestCase):
+    def test_side_pout(self):
+        result = plan("--view", "左侧", "--expression", "鼓腮")
+        self.assertEqual(set(result["selected"]), {
+            "A02", "B05", "C01", "C02", "C03", "C04", "D01", "D02", "D03",
+            "D04", "D05", "D06", "D07",
+        })
+        for part in ("两颊鼓起", "肩胛", "连续翼骨", "细高跟鞋", "内缘有一枚短回刺"):
+            self.assertIn(part, result["prompt"])
+        self.assertIn("六视角透视基准", [x["role"] for x in result["references"]])
+        self.assertIn("未生成", result["status"])
+
+    def test_snow_over_shoulder(self):
+        result = plan("--view", "回眸", "--custom-expression", "嘴角轻挑，略得意",
+                      "--scene", "雪夜露台，向镜头伸手")
+        self.assertEqual({x for x in result["selected"] if x[0] in "AB"}, {"A02", "A03"})
+        for part in ("后侧四分之三", "远翼", "略得意", "雪夜露台"):
+            self.assertIn(part, result["prompt"])
+        self.assertIn("翼骨不接臂环", "".join(result["review"]))
+
+    def test_all_view_expression_pairs(self):
+        reached = set()
+        for view, expression in itertools.product(scene.VIEWS, scene.FACES):
+            if view == "背面":
+                continue
+            with self.subTest(view=view, expression=expression):
+                result = plan("--view", view, "--expression", expression)
+                reached.update(result["selected"])
+                self.assertIn(expression, result["prompt"])
+                self.assertEqual(sum(x.startswith("B") for x in result["selected"]), 1)
+                for bad in ("本次只", "不画龙翼", "只画靠近", "向画面左方呈现",
+                            "居中入画", "镜像对称", "白背景", "并排", "隐形衣架",
+                            "必须还原", "不含人物", "不含脸部", "脱下摆放"):
+                    self.assertNotIn(bad, result["prompt"])
+        self.assertEqual(len(reached), 22)
+
+    def test_back_and_portrait(self):
+        self.assertFalse(any(x.startswith("B") for x in plan("--view", "背面")["selected"]))
+        head = plan("--frame", "头像", "--expression", "闭眼轻笑")
+        self.assertEqual(set(head["selected"]), {"A01", "B06", "C01", "D01", "D03", "D06", "D07"})
+        self.assertEqual(len(head["references"]), 1)
+        self.assertNotIn("D04", head["detail_options"])
+        self.assertIn("D05", plan("--frame", "半身", "--tail", "入画")["selected"])
+        self.assertNotIn("D04", plan("--wings", "画外")["selected"])
+
+    def test_costume_is_local_to_one_scene(self):
+        for name, feature in (("静谧态", "实体双环"), ("解放态", "星体球"), ("雨衣", "雨衣")):
+            data = plan("--outfit", name)
+            self.assertIn(feature, data["prompt"])
+            self.assertFalse(any(k.startswith("C") or k == "D02" for k in data["selected"]))
+        self.assertIn("C04", plan()["selected"])
+
+    def test_incompatible_requests(self):
+        for args in (("--view", "背面", "--expression", "惊讶"),
+                     ("--frame", "头像", "--wings", "入画"),
+                     ("--custom-expression", " ")):
+            with self.assertRaises(ValueError):
+                plan(*args)
+
+    def test_inputs_are_live_and_missing_data_is_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            prompts = root / scene.BASE / "提示词"
+            shutil.copytree(scene.ROOT / scene.BASE / "提示词", prompts)
+            b05 = next(prompts.glob("B05_*.json"))
+            data = json.loads(b05.read_text(encoding="utf-8"))
+            data["prompt"] = data["prompt"].replace("两颊鼓起", "双颊微微鼓起")
+            b05.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            result = plan("--frame", "头像", "--expression", "鼓腮", root=root)
+            self.assertIn("双颊微微鼓起", result["prompt"])
+            self.assertFalse(result["references"][0]["local_file"])
+            b05.unlink()
+            with self.assertRaisesRegex(ValueError, "B05"):
+                plan(root=root)

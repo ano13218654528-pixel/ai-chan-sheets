@@ -1,0 +1,210 @@
+"""为霜璃场景插画组合现用提示词。只出草稿、参考图清单和检查项。"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = Path("设定图/02_GPT娘_白龙娘")
+DETAIL = BASE / "霜璃人设细节"
+SHEET = BASE / "原图切片"
+THREE = SHEET / "横版完整设定图_01_三视图_原图.png"
+VIEWS = {
+    "正面": ("A01", "正面，头与躯干朝向镜头"),
+    "左侧": ("A02", "左侧视图，人物朝画面左侧，双肩按侧面透视缩短"),
+    "右侧": ("A02", "右侧视图，人物朝画面右侧，按角色自身左右安放饰品"),
+    "侧身": ("A02", "侧身，视角沿肩线，头与躯干方向协调"),
+    "背面": ("A03", "背向镜头，不露正脸"),
+    "斜前": ("A01 A02", "前侧四分之三，近肩较宽，远肩退后"),
+    "斜后": ("A02 A03", "后侧四分之三，以背部为主，肩线与骨盆线有纵深"),
+    "回眸": ("A02 A03", "后侧四分之三，背与骨盆保持转向，仅头颈自然转回看镜头"),
+}
+FACES = ("自然微笑", "平静", "惊讶", "害羞", "鼓腮", "闭眼轻笑", "认真", "委屈")
+# 只摘取各条目中与场景兼容的局部描写。匹配失败时停止，避免误用整段展示指令。
+PARTS = {
+    "A01": "两侧精灵长尖耳",
+    "A02": "龙角在侧面的弯向与环状棱纹、呆毛的弯曲方向",
+    "A03": "龙角从后脑看过去的左右位置与弯向",
+    "C01": "小立领.*?领口弧线",
+    "C02": "袖子不与衣身相连.*?袖口敞开飘逸",
+    "C03": "从双肩垂下一路拖到地面，前襟敞开.*?层层相叠",
+    "C04": "白色尖头（略尖的杏仁形鞋头）.*?细小的菱形水晶坠",
+    "D01": "白色绳带一圈圈盘绕编织成的玫瑰花形",
+    "D02": "银色细链（环环相扣）.*?多面切割与高光",
+    "D03": "龙角从角根向上.*?越靠近尖端越密）",
+    "D04": "翼骨（指骨）分节且向外张开.*?关节突起",
+    "D05": "尾巴粗壮、从尾根向尾尖逐渐收细",
+    "D06": "银色细钩（挂在耳垂处）.*?银色小流苏",
+    "D07": "头顶正中央一根细长卷曲的呆毛",
+}
+for i, face in enumerate(FACES, 1):
+    PARTS[f"B{i:02}"] = f"本张表情为「{face}」：([^。]+)"
+
+
+def load_parts(root):
+    parts, sources = {}, {}
+    for path in sorted((root / BASE / "提示词").glob("*.json")):
+        code = path.stem.split("_")[0]
+        if code not in PARTS:
+            continue
+        data = path.read_bytes()
+        item = json.loads(data)
+        if code in parts or item["id"] != path.stem:
+            raise ValueError(f"{code} 编号重复或与文件名不符")
+        _, sep, task = item["prompt"].partition("\n")
+        match = re.search(PARTS[code], task.split("\n")[0].replace("**", ""))
+        if not sep or not match:
+            raise ValueError(f"{code} 原文结构已变，请重新核对摘取范围")
+        parts[code] = match.group(1 if code.startswith("B") else 0)
+        sources[code] = {
+            "path": path.relative_to(root).as_posix(),
+            "git_blob": hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest(),
+        }
+    missing = sorted(PARTS.keys() - parts.keys())
+    if missing:
+        raise ValueError("缺少提示词 " + ", ".join(missing))
+    return parts, sources
+
+
+def build(args, root=ROOT):
+    parts, sources = load_parts(root)
+    view, angle = VIEWS[args.view]
+    full, portrait = args.frame == "全身", args.frame == "头像"
+    wings = args.wings == "入画" or (args.wings == "自动" and not portrait)
+    tail = args.tail == "入画" or (args.tail == "自动" and full)
+    if portrait and (wings or tail):
+        raise ValueError("头像只取头肩。双翼或尾巴入画请改用半身或全身")
+    if args.custom_expression is not None and not args.custom_expression.strip():
+        raise ValueError("自定义表情不能为空")
+    if args.view == "背面" and (args.expression or args.custom_expression):
+        raise ValueError("正背面看不到表情。要露出表情可用回眸")
+    standard = args.outfit == "常服"
+    selected, lines, checks, references = {}, [], [], []
+
+    def use(code):
+        selected[code] = sources[code]
+        return parts[code]
+
+    def ref(role, path):
+        references.append({"role": role, "path": Path(path).as_posix(),
+                           "local_file": (root / path).is_file()})
+
+    ref("角色三视图", THREE)
+    lines.append(f"成年白龙娘霜璃，{args.frame}构图，{angle}。按可见角度核对" +
+                 "、".join(use(x) for x in view.split()) + "。")
+    checks.append("肩线、骨盆、关节与支撑关系自然，手指数量和遮挡正确。")
+    if wings:
+        index = json.loads((root / BASE / "龙翼透视参考索引.json").read_text(encoding="utf-8"))
+        ref("六视角透视基准", index["reference_image"]["path"])
+        ref("翼根与翼膜", index["wing_detail"]["path"])
+        lines.append("仅一对独立的修长蝠形龙翼，左右翼根各接同侧上背肩胛，随肩线转动。"
+                     "近翼轮廓完整，远翼保留独立翼尖、连续翼骨与相连翼膜。"
+                     + use("D04") + "，白色翼骨支撑半透明淡紫翼膜。")
+        if args.view not in ("正面", "背面"):
+            lines.append("近翼较宽，远翼连骨带膜一同缩短，前后错开，避免镜像平铺。")
+        checks.append("两处翼根可追溯到上背，翼骨不接臂环。逐翼检查翼尖、翼骨和翼膜连续性。")
+    else:
+        lines.append("双翼在取景范围外。")
+    if tail:
+        ref("完整龙尾", DETAIL / "D05_龙尾全貌.webp")
+        lines.append("一条尾从腰臀后方弯出，" + use("D05") +
+                     "，菱形白鳞错叠，背棘渐小，月牙形长钩内缘有一枚短回刺。")
+        checks.append("尾巴与裙摆、头发和腿各自连续，尾尖可见时检查短回刺。")
+    else:
+        lines.append("尾巴在画外。")
+    lines.append("一对白色分节角，" + use("D03") + "。银白长发带淡紫阴影，" +
+                 use("D07") + "。发顶顺垂，中段宽束交叠，下段内外错卷。精灵尖耳。")
+    lines.append("角色左侧鬓边佩戴以" + use("D01") + "发饰。耳坠自上而下为" + use("D06") + "。")
+    checks.append("双角长度一致，尖耳无变形。发束有层次，花结位置按人物左右核对。")
+    if portrait and args.outfit in ("静谧态", "解放态"):
+        ref("群星礼装领口", BASE / ("霜璃_群星礼装_静谧态双星轨仪三视图.png"
+                                 if args.outfit == "静谧态" else "霜璃_群星礼装_解放态星尘环三视图.png"))
+        lines.append("群星礼装" + args.outfit + "，按对应礼装保留领口与头饰。")
+    elif standard:
+        lines.append("白色挂脖礼裙，" + use("C01") + "，胸前蕾丝与菱晶，保留原设 GPT 交织结徽。")
+        if not portrait:
+            ref("常服分区", SHEET / "横版完整设定图_03_服装_原图.png")
+            lines.append("露肩收腰，腰侧镂空。银臂环固定独立水袖，" +
+                         use("C02") + "。绣花薄纱罩衣" + use("C03") + "。")
+            lines.append("保留细银手镯。腰部可见时，两枚白色花结间悬" + use("D02") +
+                         "，共五枚主晶坠与两束流苏。")
+        if full:
+            lines.append("角色左腿侧高开衩，银色腿环，波浪荷叶裙摆。" + use("C04") + "，保留踝链。")
+        checks.append("仅核对入画的常服部位。分清袖套、罩衣和翼膜，检查银饰与结徽。")
+    elif args.outfit == "静谧态":
+        ref("静谧态三视图", BASE / "霜璃_群星礼装_静谧态双星轨仪三视图.png")
+        ref("腰环与腕饰", BASE / "霜璃_静谧态_双星轨仪定稿.png")
+        lines.append("群星礼装静谧态，左臂月牙，腰间一大一小实体双环交叉成 X，保留两朵白玫瑰。")
+        if wings:
+            lines.append("双翼半收。")
+        checks.append("按静谧态定稿核对双星轨仪与手镯。")
+    elif args.outfit == "解放态":
+        ref("解放态三视图", BASE / "霜璃_群星礼装_解放态星尘环三视图.png")
+        ref("星尘环", BASE / "霜璃_解放态_星尘环定稿.png")
+        ref("星体球", BASE / "霜璃_群星礼装_解放态星体球设定图.png")
+        lines.append("群星礼装解放态，日月臂饰，粒子星尘环。")
+        lines.append("右掌上方悬浮星体球，留出掌心和球体之间的空隙。")
+        if wings:
+            lines.append("双翼高展，翼膜透出星河与星座。")
+        checks.append("按解放态定稿核对星尘环和星体球，腰间无实体金环。")
+    else:
+        if not args.outfit.strip():
+            raise ValueError("换装请指定服饰")
+        lines.append("本次换装为" + args.outfit + "，按指定服饰处理衣身与配件。")
+        checks.append("核对用户指定换装及其参考，避免混入默认裙装。")
+    if args.view != "背面":
+        lines.append("保留淡紫瞳、微垂眼尾与原脸型。")
+        if args.custom_expression:
+            lines.append("神态：" + args.custom_expression)
+        else:
+            face = args.expression or "平静"
+            code = f"B{FACES.index(face) + 1:02}"
+            emotion = use(code)
+            if args.view != "正面":
+                # 表情板的对称性和正视方向不应把侧脸摆回正面。
+                emotion = emotion.replace("，五官完全对称", "").replace("直视前方", "")
+            lines.append(face + "，" + emotion + "。")
+        checks.append("眉、眼、唇传达目标神态，表情变化不改变眼型、脸型或视角。")
+    if args.scene:
+        lines.append("场景与动作：" + args.scene)
+    # 这些图片可按任务重点加入，单独列出，避免把路径误当成已传入的附件。
+    extra = {
+        "D01": DETAIL / "D01_白玫瑰花结.webp",
+        "D02": DETAIL / "D02_银链腰饰.webp",
+        "D03": DETAIL / "D03_龙角.webp",
+        "D04": BASE / "霜璃_角色三视图_修长龙翼试案.png",
+        "D06": DETAIL / "D06_水晶耳坠与腕饰.webp",
+        "D07": DETAIL / "D07_后发与呆毛.webp",
+    }
+    if any(key.startswith("B") for key in selected):
+        extra["B"] = SHEET / "横版完整设定图_02_表情_原图.png"
+    return {
+        "selected": dict(sorted(selected.items())), "prompt": "\n".join(lines),
+        "references": references,
+        "detail_options": {k: v.as_posix() for k, v in extra.items() if k in selected or k == "B"},
+        "review": checks,
+        "status": "待核对参考图，未传图、未生成、未验收",
+    }
+
+
+def parse(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--view", choices=VIEWS, default="正面")
+    p.add_argument("--frame", choices=["全身", "半身", "头像"], default="全身")
+    expr = p.add_mutually_exclusive_group()
+    expr.add_argument("--expression", choices=FACES)
+    expr.add_argument("--custom-expression", help="用户指定的表情，替代 B 组")
+    for opt in ("--wings", "--tail"):
+        p.add_argument(opt, choices=["自动", "入画", "画外"], default="自动")
+    p.add_argument("--outfit", default="常服", help="常服、静谧态、解放态或明确指定的换装")
+    p.add_argument("--scene", default="", help="仅填写环境与动作，视角、取景与表情使用独立参数")
+    return p.parse_args(argv)
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(build(parse()), ensure_ascii=False, indent=2))
+    except (OSError, KeyError, ValueError) as exc:
+        sys.exit(f"组合失败：{exc}")
