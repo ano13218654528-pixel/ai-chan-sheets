@@ -65,7 +65,12 @@ def drawing_method(args):
     if choice == "自动":
         if args.outfit == "静谧态":
             return QUIET_TECHNIQUE
-        choice = "第一种"
+        context = " ".join(filter(None, (args.scene, args.expression, args.custom_expression)))
+        interaction = re.search(
+            r"投喂|喂(?:我|你|她|他|霜璃|霜翎|阿屿)吃|早安|早上好|道早|问早|晚安|"
+            r"羞涩|害羞|羞怯|羞赧", context
+        )
+        choice = "第二种" if interaction else "第一种"
     return TECHNIQUES.get(choice)
 
 
@@ -343,7 +348,7 @@ def parse(argv=None):
                    help="指定双翼开合，默认依场景处理。画外不生效，解放态保留高展。")
     p.add_argument("--outfit", default="常服", help="常服、静谧态、解放态或明确指定的换装")
     p.add_argument("--technique", choices=("自动", *TECHNIQUES, "自定"), default="自动",
-                   help="自动使用第一种，静谧态沿用星夜版。明确指定时切换，第二种带动态光影，自定时另填画法。")
+                   help="自动时静谧态优先沿用星夜版，投喂、早晚安和羞涩互动用第二种及动态光影，其他用第一种。自定时另填画法。")
     p.add_argument("--story-time", default="", help="第二种画法的剧情时间，如清晨、黄昏或 17:30")
     p.add_argument("--light", default="", help="第二种画法单次指定的光影，覆盖时段建议")
     p.add_argument("--scene", default="", help="仅填写环境与动作，视角、取景与表情使用独立参数")
