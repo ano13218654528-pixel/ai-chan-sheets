@@ -14,6 +14,16 @@ def plan(*args, root=scene.ROOT):
 
 
 class SceneTests(unittest.TestCase):
+    def test_quiet_star_night_reference(self):
+        sheet = "设定图/02_GPT娘_白龙娘/霜璃_群星礼装_Astra星穹加冕_静谧态三视图_星夜版.png"
+        for frame in ("全身", "半身", "头像"):
+            with self.subTest(frame=frame):
+                quiet = plan("--frame", frame, "--outfit", "静谧态")
+                self.assertIn(sheet, [ref["path"] for ref in quiet["references"]])
+                for other in ("常服", "解放态"):
+                    result = plan("--frame", frame, "--outfit", other)
+                    self.assertNotIn(sheet, [ref["path"] for ref in result["references"]])
+
     def test_human_proportions_follow_framing(self):
         for outfit in ("常服", "静谧态", "解放态"):
             for frame in ("全身", "半身", "头像"):

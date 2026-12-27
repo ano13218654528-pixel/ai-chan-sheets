@@ -12,6 +12,7 @@ BASE = Path("设定图/02_GPT娘_白龙娘")
 DETAIL = BASE / "霜璃人设细节"
 SHEET = BASE / "原图切片"
 THREE = SHEET / "横版完整设定图_01_三视图_原图.png"
+QUIET_SHEET = BASE / "霜璃_群星礼装_Astra星穹加冕_静谧态三视图_星夜版.png"
 VIEWS = {
     "正面": ("A01", "正面，头与躯干朝向镜头"),
     "左侧": ("A02", "左侧视图，人物朝画面左侧，双肩按侧面透视缩短"),
@@ -233,9 +234,12 @@ def build(args, root=ROOT):
     lines.append("角色左侧鬓边佩戴以" + use("D01") + "发饰。耳坠自上而下为" + use("D06") + "。")
     checks.append("双角、尖耳各一对，分别接回头部，允许透视缩短和自然遮挡。发束有层次，花结按人物左右核对。")
     if portrait and args.outfit in ("静谧态", "解放态"):
-        ref("群星礼装领口", BASE / ("霜璃_群星礼装_静谧态双星轨仪三视图.png"
-                                 if args.outfit == "静谧态" else "霜璃_群星礼装_解放态星尘环三视图.png"))
-        lines.append("群星礼装" + args.outfit + "，按对应礼装保留领口与头饰。")
+        if args.outfit == "静谧态":
+            ref("群星礼装领口", QUIET_SHEET)
+            lines.append("群星礼装静谧态，按星穹加冕星夜版保留细金星冠、领口与清透柔光。")
+        else:
+            ref("群星礼装领口", BASE / "霜璃_群星礼装_解放态星尘环三视图.png")
+            lines.append("群星礼装解放态，按对应礼装保留领口与头饰。")
     elif standard:
         lines.append("白色挂脖礼裙，" + use("C01") + "，胸前蕾丝与菱晶，保留原设 GPT 交织结徽。")
         if not portrait:
@@ -248,10 +252,12 @@ def build(args, root=ROOT):
             lines.append("角色左腿侧高开衩，银色腿环，波浪荷叶裙摆。" + use("C04") + "，保留踝链。")
         checks.append("仅核对入画的常服部位。分清袖套、罩衣和翼膜，检查银饰与结徽。")
     elif args.outfit == "静谧态":
-        ref("静谧态三视图", BASE / "霜璃_群星礼装_静谧态双星轨仪三视图.png")
+        ref("静谧态三视图", QUIET_SHEET)
         ref("腰环与腕饰", BASE / "霜璃_静谧态_双星轨仪定稿.png")
-        lines.append("群星礼装静谧态，左臂月牙，腰间一大一小实体双环交叉成 X，保留两朵白玫瑰。")
-        checks.append("按静谧态定稿核对双星轨仪与手镯。")
+        lines.append("群星礼装静谧态，星穹加冕星夜版，清透柔光，细金星冠、白金鳞甲、左臂月牙，腰间一大一小实体双环交叉成 X，保留两朵白玫瑰。")
+        if full:
+            lines.append("裙前垂幅绣金色星盘，翻出的内衬保留明亮银河。背面外层为午夜蓝，碎星向裙边渐密，无旋涡。")
+        checks.append("服装与画风按星夜版三视图核对，腰环与腕饰图仅供细节参考。")
     elif args.outfit == "解放态":
         ref("解放态三视图", BASE / "霜璃_群星礼装_解放态星尘环三视图.png")
         ref("星尘环", BASE / "霜璃_解放态_星尘环定稿.png")
