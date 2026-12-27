@@ -14,6 +14,15 @@ def plan(*args, root=scene.ROOT):
 
 
 class SceneTests(unittest.TestCase):
+    def test_released_frost_reference(self):
+        sheet = "设定图/02_GPT娘_白龙娘/霜璃_群星礼装_Astra星穹加冕_解放态三视图_萃霜版.png"
+        for frame in ("全身", "半身", "头像"):
+            with self.subTest(frame=frame):
+                result = plan("--frame", frame, "--outfit", "解放态")
+                self.assertIn(sheet, [ref["path"] for ref in result["references"]])
+                self.assertIn("成熟威严", result["prompt"])
+                self.assertNotIn("星夜版", result["prompt"])
+
     def test_quiet_star_night_reference(self):
         sheet = "设定图/02_GPT娘_白龙娘/霜璃_群星礼装_Astra星穹加冕_静谧态三视图_星夜版.png"
         for frame in ("全身", "半身", "头像"):

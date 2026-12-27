@@ -13,6 +13,7 @@ DETAIL = BASE / "霜璃人设细节"
 SHEET = BASE / "原图切片"
 THREE = SHEET / "横版完整设定图_01_三视图_原图.png"
 QUIET_SHEET = BASE / "霜璃_群星礼装_Astra星穹加冕_静谧态三视图_星夜版.png"
+RELEASED_SHEET = BASE / "霜璃_群星礼装_Astra星穹加冕_解放态三视图_萃霜版.png"
 VIEWS = {
     "正面": ("A01", "正面，头与躯干朝向镜头"),
     "左侧": ("A02", "左侧视图，人物朝画面左侧，双肩按侧面透视缩短"),
@@ -238,8 +239,8 @@ def build(args, root=ROOT):
             ref("群星礼装领口", QUIET_SHEET)
             lines.append("群星礼装静谧态，按星穹加冕星夜版保留细金星冠、领口与清透柔光。")
         else:
-            ref("群星礼装领口", BASE / "霜璃_群星礼装_解放态星尘环三视图.png")
-            lines.append("群星礼装解放态，按对应礼装保留领口与头饰。")
+            ref("群星礼装领口", RELEASED_SHEET)
+            lines.append("群星礼装解放态，按萃霜版保留星冠与领口。")
     elif standard:
         lines.append("白色挂脖礼裙，" + use("C01") + "，胸前蕾丝与菱晶，保留原设 GPT 交织结徽。")
         if not portrait:
@@ -259,11 +260,13 @@ def build(args, root=ROOT):
             lines.append("裙前垂幅绣金色星盘，翻出的内衬保留明亮银河。背面外层为午夜蓝，碎星向裙边渐密，无旋涡。")
         checks.append("服装与画风按星夜版三视图核对，腰环与腕饰图仅供细节参考。")
     elif args.outfit == "解放态":
-        ref("解放态三视图", BASE / "霜璃_群星礼装_解放态星尘环三视图.png")
+        ref("解放态三视图", RELEASED_SHEET)
         ref("星尘环", BASE / "霜璃_解放态_星尘环定稿.png")
         ref("星体球", BASE / "霜璃_群星礼装_解放态星体球设定图.png")
-        lines.append("群星礼装解放态，日月臂饰，粒子星尘环。")
+        lines.append("群星礼装解放态，萃霜版细金星冠、白金鳞甲、右臂日轮、左臂月牙，粒子星尘环。")
         lines.append("右掌上方悬浮星体球，留出掌心和球体之间的空隙。")
+        if full:
+            lines.append("前幅金绣星盘，侧裙月相，披风化为两条星纱，双脚前后错开。")
         if wings:
             lines.append("双翼高展，翼膜透出星河与星座。")
         checks.append("按解放态定稿核对星尘环和星体球，腰间无实体金环。")
@@ -272,6 +275,10 @@ def build(args, root=ROOT):
             raise ValueError("换装请指定服饰")
         lines.append("本次换装为" + args.outfit + "，按指定服饰处理衣身与配件。")
         checks.append("核对用户指定换装及其参考，避免混入默认裙装。")
+    if args.outfit == "解放态":
+        lines.append("星穹加冕萃霜版，成熟威严，银发迎风，线条利落、分面叠色清晰。")
+        if args.view != "背面" and not (args.expression or args.custom_expression):
+            lines.append("下巴微抬，目光沉稳锐利，唇线自然闭合。")
     if args.view != "背面":
         lines.append("保留淡紫瞳、微垂眼尾与原脸型。")
         if args.custom_expression:
