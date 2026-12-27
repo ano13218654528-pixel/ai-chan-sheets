@@ -48,17 +48,24 @@ for i, face in enumerate(FACES, 1):
 
 
 TECHNIQUES = {
-    "第一种": "以细长连贯的曲线概括轮廓，起收笔渐细。先整块平涂，再沿形体分面叠色，保留干净的色块边界，只在转折处轻轻晕开。细节用几笔有疏密的短线点到为止。",
+    "第一种": "以细长连贯的曲线概括轮廓，起收笔渐细。先整块平涂，再沿形体分面叠色，保留干净的色块边界，只在转折处轻轻晕开。细节用几笔有疏密的短线点到为止。面部可见时沿原有眼形与脸型落笔，眼睑与下颌收线清楚，保留成年气质。",
     "第二种": "用轻细的长短线穿插勾形，主线旁留少量断线和复线。薄薄叠色，让下层笔触隐约可见。局部顺着曲面铺细密的短排线，穿插疏松的弧线，边缘自然断续。",
 }
+
+
+# 阿屿对静谧态的长期指定。只在该形态下生效，不从服装参考推断画法。
+QUIET_TECHNIQUE = (
+    "静谧态星夜版，清透柔光。浅色细线勾形，轻薄叠色，发丝和薄纱用轻盈笔触，边缘柔和透亮。"
+    "面部可见时明暗轻柔，眼神清澈，略带青涩，保留成年脸型与比例。"
+)
 
 
 def drawing_method(args):
     choice = getattr(args, "technique", "自动")
     if choice == "自动":
-        context = " ".join(filter(None, (args.scene, args.expression, args.custom_expression)))
-        special = re.search(r"早安|晚安|道早|问早|投喂|喂我吃|喂她吃|喂霜璃吃|特殊互动|特别互动|羞涩|害羞|羞怯|羞赧|不好意思", context)
-        choice = "第二种" if special else "第一种"
+        if args.outfit == "静谧态":
+            return QUIET_TECHNIQUE
+        choice = "第一种"
     return TECHNIQUES.get(choice)
 
 
@@ -237,7 +244,7 @@ def build(args, root=ROOT):
     if portrait and args.outfit in ("静谧态", "解放态"):
         if args.outfit == "静谧态":
             ref("群星礼装领口", QUIET_SHEET)
-            lines.append("群星礼装静谧态，按星穹加冕星夜版保留细金星冠、领口与清透柔光。")
+            lines.append("群星礼装静谧态，按星穹加冕星夜版保留细金星冠与领口。")
         else:
             ref("群星礼装领口", RELEASED_SHEET)
             lines.append("群星礼装解放态，按萃霜版保留星冠与领口。")
@@ -255,10 +262,10 @@ def build(args, root=ROOT):
     elif args.outfit == "静谧态":
         ref("静谧态三视图", QUIET_SHEET)
         ref("腰环与腕饰", BASE / "霜璃_静谧态_双星轨仪定稿.png")
-        lines.append("群星礼装静谧态，星穹加冕星夜版，清透柔光，细金星冠、白金鳞甲、左臂月牙，腰间一大一小实体双环交叉成 X，保留两朵白玫瑰。")
+        lines.append("群星礼装静谧态，星穹加冕星夜版，细金星冠、白金鳞甲、左臂月牙，腰间一大一小实体双环交叉成 X，保留两朵白玫瑰。")
         if full:
             lines.append("裙前垂幅绣金色星盘，翻出的内衬保留明亮银河。背面外层为午夜蓝，碎星向裙边渐密，无旋涡。")
-        checks.append("服装与画风按星夜版三视图核对，腰环与腕饰图仅供细节参考。")
+        checks.append("服装按星夜版三视图核对，腰环与腕饰图仅供细节参考。")
     elif args.outfit == "解放态":
         ref("解放态三视图", RELEASED_SHEET)
         ref("星尘环", BASE / "霜璃_解放态_星尘环定稿.png")
@@ -276,7 +283,7 @@ def build(args, root=ROOT):
         lines.append("本次换装为" + args.outfit + "，按指定服饰处理衣身与配件。")
         checks.append("核对用户指定换装及其参考，避免混入默认裙装。")
     if args.outfit == "解放态":
-        lines.append("星穹加冕萃霜版，成熟威严，银发迎风，线条利落、分面叠色清晰。")
+        lines.append("星穹加冕萃霜版，成熟威严，银发迎风。")
         if args.view != "背面" and not (args.expression or args.custom_expression):
             lines.append("下巴微抬，目光沉稳锐利，唇线自然闭合。")
     if args.view != "背面":
@@ -292,6 +299,10 @@ def build(args, root=ROOT):
                 emotion = emotion.replace("，五官完全对称", "").replace("直视前方", "")
             lines.append(face + "，" + emotion + "。")
         checks.append("眉、眼、唇传达目标神态，表情变化不改变眼型、脸型或视角。")
+    lines.append("人物三视图只定身份与形体，服装图只定衣装设计，道具图只定部件与佩戴关系。"
+                 + ("龙翼透视图只定翼根、透视与遮挡。" if wings else "")
+                 + "不继承设计图画风。线条、铺色、笔触、收边、脸部表现和成熟度只按选定的唯一画法处理。")
+    checks.append("对照唯一画法检查线条、铺色、笔触、收边、可见脸部表现和成熟度，核对设计图有无带入原画风。")
     method = drawing_method(args)
     if method:
         lines.append("绘画技法：" + method)
@@ -332,7 +343,7 @@ def parse(argv=None):
                    help="指定双翼开合，默认依场景处理。画外不生效，解放态保留高展。")
     p.add_argument("--outfit", default="常服", help="常服、静谧态、解放态或明确指定的换装")
     p.add_argument("--technique", choices=("自动", *TECHNIQUES, "自定"), default="自动",
-                   help="第二种附带随场景调整的光影。自定时留给当次要求填写。")
+                   help="自动使用第一种，静谧态沿用星夜版。明确指定时切换，第二种带动态光影，自定时另填画法。")
     p.add_argument("--story-time", default="", help="第二种画法的剧情时间，如清晨、黄昏或 17:30")
     p.add_argument("--light", default="", help="第二种画法单次指定的光影，覆盖时段建议")
     p.add_argument("--scene", default="", help="仅填写环境与动作，视角、取景与表情使用独立参数")
