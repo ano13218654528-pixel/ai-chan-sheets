@@ -12,6 +12,10 @@ BASE = Path("设定图/02_GPT娘_白龙娘")
 DETAIL = BASE / "霜璃人设细节"
 SHEET = BASE / "原图切片"
 THREE = SHEET / "横版完整设定图_01_三视图_原图.png"
+DAILY_SHEET = BASE / "霜璃_默认常服三视图.png"
+DAILY_PARTS = DETAIL / "霜璃_双层裙摆与单层水袖.png"
+DAILY_PIN = DETAIL / "霜璃_屿星璃结_定稿.png"
+BODY_SHEET = BASE / "霜璃_角色三视图_修长龙翼试案.png"
 QUIET_SHEET = BASE / "霜璃_群星礼装_Astra星穹加冕_静谧态三视图_星夜版.png"
 RELEASED_SHEET = BASE / "霜璃_群星礼装_Astra星穹加冕_解放态三视图_萃霜版.png"
 VIEWS = {
@@ -31,8 +35,7 @@ PARTS = {
     "A02": "龙角在侧面的弯向与环状棱纹、呆毛的弯曲方向",
     "A03": "龙角从后脑看过去的左右位置与弯向",
     "C01": "小立领.*?领口弧线",
-    "C02": "袖子不与衣身相连.*?袖口敞开飘逸",
-    "C03": "从双肩垂下一路拖到地面，前襟敞开.*?层层相叠",
+    "C02": "每臂一只独立的单层水袖.*?袖尾绣一枚白玫瑰花结和银边",
     "C04": "白色尖头（略尖的杏仁形鞋头）.*?细小的菱形水晶坠",
     "D01": "白色绳带一圈圈盘绕编织成的玫瑰花形",
     "D02": "银色细链（环环相扣）.*?多面切割与高光",
@@ -154,6 +157,11 @@ def load_parts(root):
             if len(rules) != 1 or not rules[0]:
                 raise ValueError(f"{code} 数量与连续性规则缺失、为空或重复")
             parts[code] += "。" + rules[0]
+        if code == "C01":
+            skirt = re.search("双层裙摆共用腰身。.*?波浪荷叶边与拖尾", task.split("\n")[0])
+            if not skirt:
+                raise ValueError("C01 缺少双层裙摆说明")
+            parts["skirt"] = skirt.group()
         sources[code] = {
             "path": path.relative_to(root).as_posix(),
             "git_blob": hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest(),
@@ -187,7 +195,10 @@ def build(args, root=ROOT):
         references.append({"role": role, "path": Path(path).as_posix(),
                            "local_file": (root / path).is_file()})
 
-    ref("角色三视图", THREE)
+    ref("角色三视图", BODY_SHEET if standard else THREE)
+    if standard:
+        ref("默认常服三视图", DAILY_SHEET)
+        ref("左鬓屿星璃结", DAILY_PIN)
     lines.append(f"成年白龙娘霜璃，{args.frame}构图，{angle}。按可见角度核对" +
                  "、".join(use(x) for x in view.split()) + "。")
     if full:
@@ -199,12 +210,13 @@ def build(args, root=ROOT):
     if wings:
         index = json.loads((root / BASE / "龙翼透视参考索引.json").read_text(encoding="utf-8"))
         ref("六视角透视基准", index["reference_image"]["path"])
-        ref("翼根与翼膜", index["wing_detail"]["path"])
+        if not standard:
+            ref("翼根与翼膜", index["wing_detail"]["path"])
         lines.append("一对修长的白色蝠形龙翼，左右翼根分别刚性固定在同侧肩胛，长发可遮根。"
                      "双翼展开面的横轴与双肩连线在三维空间中严格平行，随上半身同步转向、俯仰和侧倾。"
                      "两翼均须可辨，禁止共用脊柱中央一点、腰部长翼、悬空或脱离肩线平铺。"
                      "白色翼骨呈流畅长弧，关节轻描，" + use("D04"))
-        lines.append("与旧版参考图按相同身高和姿态比较，每翼从同侧肩胛起等比缩至原线性尺寸的 80%。"
+        lines.append("修长龙翼版已采用日常尺寸。仅从湖畔指尖萤火修翼版换算时，以同侧翼根为锚缩到 80%，只换算一次。"
                      "保持翼根位置，开合只改变角度，翼骨长度不随情绪改变。")
         if args.outfit != "解放态":
             if args.wing_pose == "激动":
@@ -243,7 +255,7 @@ def build(args, root=ROOT):
                  use("D07") + "。发顶顺垂，中段宽束交叠，下段内外错卷。精灵尖耳。")
     if not portrait:
         lines.append("银白长卷发自然垂至骨盆附近，发梢蓬松外卷。按构图自然裁切。")
-        checks.append("发尾入画时核对骨盆附近的自然落点，区分发束、长披和水袖。")
+        checks.append("发尾入画时核对骨盆附近的自然落点，区分发束、水袖和裙摆。")
     if standard:
         lines.append("角色左侧鬓发、耳廓上方佩戴「屿星璃结」。银白交织结中央镂空，两条淡紫缎带向后舒展。"
                      "上带沿带面镶银边长菱形紫水晶，下带绣浅金四芒星和星点。发饰无垂链，露出微翘的耳尖。")
@@ -263,17 +275,19 @@ def build(args, root=ROOT):
         collar, _, chains = use("C01").partition("。")
         lines.append("白色挂脖礼裙，" + collar + "，胸前蕾丝与菱晶，保留原设 GPT 交织结徽。")
         if args.view not in ("背面", "斜后", "回眸"):
-            lines.append("仅当前胸入画时，" + chains + "随透视缩短，只画可见段，不将远侧链补到近侧。")
+            lines.append("仅当前胸入画时，" + chains + "胸下接长菱坠。随透视缩短，只画可见段，不将远侧链补到近侧。")
             checks.append("前胸斜链左右各一根，检查同侧是否多出短链、分叉或平行双线。中轴竖排菱晶另计，遮挡处不补画。")
         if not portrait:
-            ref("常服分区", SHEET / "横版完整设定图_03_服装_原图.png")
-            lines.append("露肩收腰，腰侧镂空。银臂环固定独立水袖，" +
-                         use("C02") + "。绣花薄纱罩衣" + use("C03") + "。")
+            lines.append("露肩收腰，腰侧弧形镂空镶蕾丝。" + use("C02") +
+                         "。抬手时长侧自然垂落，露出手腕。只画取景内可见的部分。")
+            checks.append("每臂一环、一个连续袖口。前臂从短侧伸出，绣花长后缘属于同一只袖。"
+                          "核对有无多开的三角口、双层袖筒或独立长披。")
             lines.append("保留细银手镯。腰部可见时，两枚腰花呈" + use("D01") + "，其间悬" + use("D02") +
-                         "，共五枚主晶坠与两束流苏。")
+                         "，角色右髋高、左髋低，菱晶和银色流苏错落垂下。")
         if full:
-            lines.append("角色左腿侧高开衩，银色腿环，波浪荷叶裙摆。" + use("C04") + "，保留踝链。")
-        checks.append("仅核对入画的常服部位。分清袖套、罩衣和翼膜，检查银饰与结徽。")
+            lines.append(parts["skirt"] + "。保留开衩侧的银色腿环和踝链。" + use("C04") + "。")
+            checks.append("双层裙摆的外层斜裁绣花，内层波浪拖尾。开衩始终在本人右腿侧，背面不补画正面装饰。")
+        checks.append("仅核对入画的常服部位，检查银饰、结徽及遮挡关系。")
     elif args.outfit == "静谧态":
         ref("静谧态三视图", QUIET_SHEET)
         ref("腰环与腕饰", BASE / "霜璃_静谧态_双星轨仪定稿.png")
@@ -330,13 +344,17 @@ def build(args, root=ROOT):
         "D01": DETAIL / "D01_白玫瑰花结.webp",
         "D02": DETAIL / "D02_银链腰饰.webp",
         "D03": DETAIL / "D03_龙角.webp",
-        "D04": BASE / "霜璃_角色三视图_修长龙翼试案.png",
+        "D04": BODY_SHEET,
         "D06": DETAIL / "D06_水晶耳坠与腕饰.webp",
         "D07": DETAIL / "D07_后发与呆毛.webp",
     }
     extra = {k: v.as_posix() for k, v in extra.items() if k in selected}
     if standard:
-        extra["屿星璃结"] = (DETAIL / "霜璃_屿星璃结_定稿.png").as_posix()
+        extra["屿星璃结"] = DAILY_PIN.as_posix()
+        if not portrait:
+            extra["裙身与袖口"] = DAILY_PARTS.as_posix()
+        if wings:
+            extra["翼根与翼膜"] = index["wing_detail"]["path"]
     if any(key.startswith("B") for key in selected):
         extra["B"] = (SHEET / "横版完整设定图_02_表情_原图.png").as_posix()
     return {

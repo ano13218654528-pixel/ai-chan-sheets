@@ -195,7 +195,7 @@ class SceneTests(unittest.TestCase):
     def test_side_pout(self):
         result = plan("--view", "左侧", "--expression", "鼓腮")
         self.assertEqual(set(result["selected"]), {
-            "A02", "B05", "C01", "C02", "C03", "C04", "D01", "D02", "D03",
+            "A02", "B05", "C01", "C02", "C04", "D01", "D02", "D03",
             "D04", "D05", "D06", "D07",
         })
         for part in ("两颊鼓起", "肩胛", "连续翼骨", "细高跟鞋", "背棘在尾尖前收住", "淡紫尾尖自然上翘，内缘平滑"):
@@ -225,16 +225,51 @@ class SceneTests(unittest.TestCase):
                             "居中入画", "镜像对称", "白背景", "并排", "隐形衣架",
                             "必须还原", "不含人物", "不含脸部", "脱下摆放"):
                     self.assertNotIn(bad, result["prompt"])
-        self.assertEqual(len(reached), 22)
+        self.assertEqual(len(reached), 21)
+        self.assertEqual(reached, set(scene.PARTS))
+        self.assertNotIn("C03", reached)
 
     def test_back_and_portrait(self):
         self.assertFalse(any(x.startswith("B") for x in plan("--view", "背面")["selected"]))
         head = plan("--frame", "头像", "--expression", "闭眼轻笑")
         self.assertEqual(set(head["selected"]), {"A01", "B06", "C01", "D03", "D06", "D07"})
-        self.assertEqual(len(head["references"]), 1)
+        self.assertEqual([ref["path"] for ref in head["references"]],
+                         [p.as_posix() for p in (scene.BODY_SHEET, scene.DAILY_SHEET, scene.DAILY_PIN)])
         self.assertNotIn("D04", head["detail_options"])
         self.assertIn("D05", plan("--frame", "半身", "--tail", "入画")["selected"])
         self.assertNotIn("D04", plan("--wings", "画外")["selected"])
+
+    def test_default_dress_and_sleeves(self):
+        for view, frame in itertools.product(scene.VIEWS, ("全身", "半身", "头像")):
+            with self.subTest(view=view, frame=frame):
+                result = plan("--view", view, "--frame", frame)
+                prompt = result["prompt"]
+                refs = [r["path"] for r in result["references"]]
+                self.assertIn(scene.DAILY_SHEET.as_posix(), refs)
+                self.assertIn(scene.DAILY_PIN.as_posix(), refs)
+                self.assertNotIn("C03", result["selected"])
+                self.assertNotRegex(prompt, "长罩衣|罩纱|长披|角色左腿侧高开衩")
+                self.assertEqual("双层裙摆" in prompt, frame == "全身")
+                self.assertEqual("角色右腿侧高开衩" in prompt, frame == "全身")
+                self.assertEqual("裙身与袖口" in result["detail_options"], frame != "头像")
+                for phrase in ("单层水袖", "一个连续斜裁袖口", "前臂从短侧伸出", "绣一枚白玫瑰花结"):
+                    self.assertEqual(phrase in prompt, frame != "头像")
+                if frame != "头像":
+                    self.assertIn("一个连续袖口", "".join(result["review"]))
+                    self.assertIn("六视角透视基准", {r["role"] for r in result["references"]})
+        for outfit in ("静谧态", "解放态", "雨衣"):
+            result = plan("--outfit", outfit)
+            self.assertNotIn(scene.DAILY_SHEET.as_posix(), [r["path"] for r in result["references"]])
+            self.assertNotIn("单层水袖", result["prompt"])
+
+    def test_current_outfit_in_template_headers(self):
+        for path in (scene.ROOT / scene.BASE / "提示词").glob("*.json"):
+            if path.stem.split("_")[0] in scene.PARTS:
+                with self.subTest(template=path.name):
+                    prompt = json.loads(path.read_text(encoding="utf-8"))["prompt"]
+                    for phrase in ("屿星璃结", "紫水晶", "浅金四芒星", "双层裙摆", "单层水袖"):
+                        self.assertIn(phrase, prompt)
+                    self.assertNotRegex(prompt, "长罩衣|角色左腿侧|白色玫瑰花结发饰")
 
     def test_daily_bodice_chains_follow_view_and_outfit(self):
         for frame, view in itertools.product(("头像", "半身", "全身"), scene.VIEWS):
