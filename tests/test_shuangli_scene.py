@@ -159,13 +159,13 @@ class SceneTests(unittest.TestCase):
     def test_active_templates_agree_and_reach_scene(self):
         result = plan()
         prompts = scene.ROOT / scene.BASE / "提示词"
-        for code in ("A01", "A02", "A03", "D04", "D05"):
+        for code in ("A01", "A02", "A03", "C01", "D04", "D05"):
             path = next(prompts.glob(code + "_*.json"))
             prompt = json.loads(path.read_text(encoding="utf-8"))["prompt"]
             self.assertNotIn("龙翼只画靠近", prompt)
             marker = "【数量与连续性】"
             self.assertEqual(prompt.count(marker), 1)
-            if code.startswith("D"):
+            if code in {"C01", "D04", "D05"}:
                 self.assertIn(prompt.split(marker)[1].splitlines()[0], result["prompt"])
 
     def test_missing_or_duplicate_continuity_rule(self):
@@ -173,7 +173,7 @@ class SceneTests(unittest.TestCase):
             root = Path(d)
             prompts = root / scene.BASE / "提示词"
             shutil.copytree(scene.ROOT / scene.BASE / "提示词", prompts)
-            for code in ("D04", "D05"):
+            for code in ("C01", "D04", "D05"):
                 path = next(prompts.glob(code + "_*.json"))
                 original = path.read_text(encoding="utf-8")
                 data = json.loads(original)
@@ -235,6 +235,21 @@ class SceneTests(unittest.TestCase):
         self.assertNotIn("D04", head["detail_options"])
         self.assertIn("D05", plan("--frame", "半身", "--tail", "入画")["selected"])
         self.assertNotIn("D04", plan("--wings", "画外")["selected"])
+
+    def test_daily_bodice_chains_follow_view_and_outfit(self):
+        for frame, view in itertools.product(("头像", "半身", "全身"), scene.VIEWS):
+            with self.subTest(frame=frame, view=view):
+                result = plan("--frame", frame, "--view", view)
+                front = view in ("正面", "斜前", "左侧", "右侧", "侧身")
+                self.assertEqual(result["prompt"].count("斜向银链左右各一根，共两根"), int(front))
+                self.assertEqual("前胸斜链左右各一根" in "".join(result["review"]), front)
+                if front:
+                    self.assertIn("保留中轴竖排菱晶", result["prompt"])
+                    self.assertIn("不将远侧链补到近侧", result["prompt"])
+        for outfit in ("静谧态", "解放态", "雨衣"):
+            result = plan("--outfit", outfit)
+            self.assertNotIn("斜向银链", result["prompt"])
+            self.assertNotIn("前胸斜链", "".join(result["review"]))
 
     def test_daily_hairpin_and_separate_earrings(self):
         for frame in ("头像", "半身", "全身"):

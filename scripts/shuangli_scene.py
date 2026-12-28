@@ -147,8 +147,8 @@ def load_parts(root):
         if not sep or not match:
             raise ValueError(f"{code} 原文结构已变，请重新核对摘取范围")
         parts[code] = match.group(1 if code.startswith("B") else 0)
-        # D04/D05 与独立部件图共用结构描述，跳过白底、摆放等展示指令。
-        if code in {"D04", "D05"}:
+        # 常服斜链、龙翼和龙尾共用各自单品的数量规则，跳过白底等展示指令。
+        if code in {"C01", "D04", "D05"}:
             rules = [line.removeprefix("【数量与连续性】").strip()
                      for line in task.splitlines() if line.startswith("【数量与连续性】")]
             if len(rules) != 1 or not rules[0]:
@@ -260,7 +260,11 @@ def build(args, root=ROOT):
             ref("群星礼装领口", RELEASED_SHEET)
             lines.append("群星礼装解放态，按萃霜版保留星冠与领口。")
     elif standard:
-        lines.append("白色挂脖礼裙，" + use("C01") + "，胸前蕾丝与菱晶，保留原设 GPT 交织结徽。")
+        collar, _, chains = use("C01").partition("。")
+        lines.append("白色挂脖礼裙，" + collar + "，胸前蕾丝与菱晶，保留原设 GPT 交织结徽。")
+        if args.view not in ("背面", "斜后", "回眸"):
+            lines.append("仅当前胸入画时，" + chains + "随透视缩短，只画可见段，不将远侧链补到近侧。")
+            checks.append("前胸斜链左右各一根，检查同侧是否多出短链、分叉或平行双线。中轴竖排菱晶另计，遮挡处不补画。")
         if not portrait:
             ref("常服分区", SHEET / "横版完整设定图_03_服装_原图.png")
             lines.append("露肩收腰，腰侧镂空。银臂环固定独立水袖，" +
