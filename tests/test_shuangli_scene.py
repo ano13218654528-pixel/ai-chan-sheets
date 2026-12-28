@@ -230,11 +230,27 @@ class SceneTests(unittest.TestCase):
     def test_back_and_portrait(self):
         self.assertFalse(any(x.startswith("B") for x in plan("--view", "背面")["selected"]))
         head = plan("--frame", "头像", "--expression", "闭眼轻笑")
-        self.assertEqual(set(head["selected"]), {"A01", "B06", "C01", "D01", "D03", "D06", "D07"})
+        self.assertEqual(set(head["selected"]), {"A01", "B06", "C01", "D03", "D06", "D07"})
         self.assertEqual(len(head["references"]), 1)
         self.assertNotIn("D04", head["detail_options"])
         self.assertIn("D05", plan("--frame", "半身", "--tail", "入画")["selected"])
         self.assertNotIn("D04", plan("--wings", "画外")["selected"])
+
+    def test_daily_hairpin_and_separate_earrings(self):
+        for frame in ("头像", "半身", "全身"):
+            with self.subTest(frame=frame):
+                result = plan("--frame", frame)
+                for phrase in ("屿星璃结", "上带沿带面镶银边长菱形紫水晶", "下带绣浅金四芒星", "发饰无垂链"):
+                    self.assertIn(phrase, result["prompt"])
+                self.assertIn("耳坠独立挂在耳垂", "".join(result["review"]))
+                self.assertEqual(result["detail_options"]["屿星璃结"],
+                                 (scene.DETAIL / "霜璃_屿星璃结_定稿.png").as_posix())
+                self.assertIn("D06", result["selected"])
+                self.assertEqual("D01" in result["selected"], frame != "头像")
+        for outfit in ("静谧态", "解放态", "雨衣"):
+            result = plan("--outfit", outfit)
+            self.assertNotIn("屿星璃结", result["prompt"])
+            self.assertNotIn("屿星璃结", result["detail_options"])
 
     def test_costume_is_local_to_one_scene(self):
         for name, feature in (("静谧态", "实体双环"), ("解放态", "星体球"), ("雨衣", "雨衣")):

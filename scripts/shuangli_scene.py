@@ -244,7 +244,13 @@ def build(args, root=ROOT):
     if not portrait:
         lines.append("银白长卷发自然垂至骨盆附近，发梢蓬松外卷。按构图自然裁切。")
         checks.append("发尾入画时核对骨盆附近的自然落点，区分发束、长披和水袖。")
-    lines.append("角色左侧鬓边佩戴以" + use("D01") + "发饰。耳坠自上而下为" + use("D06") + "。")
+    if standard:
+        lines.append("角色左侧鬓发、耳廓上方佩戴「屿星璃结」。银白交织结中央镂空，两条淡紫缎带向后舒展。"
+                     "上带沿带面镶银边长菱形紫水晶，下带绣浅金四芒星和星点。发饰无垂链，露出微翘的耳尖。")
+        checks.append("屿星璃结随头转动，核对上带水晶、下带星纹。发饰不挡耳廓，不压低耳根，耳坠独立挂在耳垂。")
+    else:
+        lines.append("角色左侧鬓边佩戴以" + use("D01") + "发饰。")
+    lines.append("耳坠自上而下为" + use("D06") + "。")
     checks.append("双角、尖耳各一对，分别接回头部，允许透视缩短和自然遮挡。发束有层次，花结按人物左右核对。")
     if portrait and args.outfit in ("静谧态", "解放态"):
         if args.outfit == "静谧态":
@@ -259,7 +265,7 @@ def build(args, root=ROOT):
             ref("常服分区", SHEET / "横版完整设定图_03_服装_原图.png")
             lines.append("露肩收腰，腰侧镂空。银臂环固定独立水袖，" +
                          use("C02") + "。绣花薄纱罩衣" + use("C03") + "。")
-            lines.append("保留细银手镯。腰部可见时，两枚白色花结间悬" + use("D02") +
+            lines.append("保留细银手镯。腰部可见时，两枚腰花呈" + use("D01") + "，其间悬" + use("D02") +
                          "，共五枚主晶坠与两束流苏。")
         if full:
             lines.append("角色左腿侧高开衩，银色腿环，波浪荷叶裙摆。" + use("C04") + "，保留踝链。")
@@ -324,12 +330,15 @@ def build(args, root=ROOT):
         "D06": DETAIL / "D06_水晶耳坠与腕饰.webp",
         "D07": DETAIL / "D07_后发与呆毛.webp",
     }
+    extra = {k: v.as_posix() for k, v in extra.items() if k in selected}
+    if standard:
+        extra["屿星璃结"] = (DETAIL / "霜璃_屿星璃结_定稿.png").as_posix()
     if any(key.startswith("B") for key in selected):
-        extra["B"] = SHEET / "横版完整设定图_02_表情_原图.png"
+        extra["B"] = (SHEET / "横版完整设定图_02_表情_原图.png").as_posix()
     return {
         "selected": dict(sorted(selected.items())), "prompt": "\n".join(lines),
         "references": references,
-        "detail_options": {k: v.as_posix() for k, v in extra.items() if k in selected or k == "B"},
+        "detail_options": extra,
         "review": checks,
         "status": "待核对参考图，未传图、未生成、未验收",
     }
