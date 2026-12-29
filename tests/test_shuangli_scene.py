@@ -42,6 +42,21 @@ class SceneTests(unittest.TestCase):
                         self.assertEqual(phrase in result["prompt"], frame == "全身")
                     self.assertEqual("22.4 厘米" in "".join(result["review"]), frame == "全身")
 
+    def test_proportions_are_independent_of_style(self):
+        guide = "霜璃的小窝/霜璃_七点五头身无标注参考.png"
+        for frame, outfit, style in itertools.product(
+                ("全身", "半身", "头像"), ("常服", "静谧态", "解放态", "冬装"), ("自动", "统一", "自定")):
+            with self.subTest(frame=frame, outfit=outfit, style=style):
+                result = plan("--frame", frame, "--outfit", outfit, "--technique", style)
+                private = [r["path"] for r in result["references"] if r["path"].startswith("霜璃的小窝/")]
+                expected = [guide] if frame == "全身" else []
+                if style != "自定":
+                    expected.extend(p.as_posix() for p in scene.STYLE_SAMPLES)
+                    self.assertIn("全身试稿", "".join(result["review"]))
+                self.assertEqual(private, expected)
+                self.assertEqual("无标注比例图" in result["prompt"], frame == "全身")
+                self.assertIn("未验收", result["status"])
+
     def test_unified_style_across_scenes_and_interactions(self):
         cases = [("--scene", value) for value in (
             "普通夜景", "早晨散步", "餐桌上的苹果派", "特殊互动", "提起静谧态", "打招呼",
