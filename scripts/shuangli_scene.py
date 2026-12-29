@@ -50,31 +50,22 @@ for i, face in enumerate(FACES, 1):
     PARTS[f"B{i:02}"] = f"本张表情为「{face}」：([^。]+)"
 
 
+STYLE_SAMPLE = Path("霜璃的小窝/窗边白龙娘轻嘘.png")
 TECHNIQUES = {
+    "统一": (
+        "只按《窗边白龙娘轻嘘》取画法，不复制姿势、构图、衣饰或背景。灰紫细线随受光变化，"
+        "可见时上睫清晰、眼尾收细，淡紫虹膜上深下浅。银白发束分层，发梢轻细。"
+        "可见肌肤统一轻透叠色，形体转折柔和，叠压处收边清楚。衣褶用大色面概括，饰物局部提亮。"
+        "保持成年脸型与身体比例，按情节用眼神、嘴角和动作传情。"
+    ),
     "第一种": "以细长连贯的曲线概括轮廓，起收笔渐细。先整块平涂，再沿形体分面叠色，保留干净的色块边界，只在转折处轻轻晕开。细节用几笔有疏密的短线点到为止。面部可见时沿原有眼形与脸型落笔，眼睑与下颌收线清楚，保留成年气质。",
     "第二种": "用轻细的长短线穿插勾形，主线旁留少量断线和复线。薄薄叠色，让下层笔触隐约可见。局部顺着曲面铺细密的短排线，穿插疏松的弧线，边缘自然断续。",
 }
 
 
-# 阿屿对静谧态的长期指定。只在该形态下生效，不从服装参考推断画法。
-QUIET_TECHNIQUE = (
-    "静谧态星夜版，清透柔光。浅色细线勾形，轻薄叠色，发丝和薄纱用轻盈笔触，边缘柔和透亮。"
-    "面部可见时明暗轻柔，眼神清澈，略带青涩，保留成年脸型与比例。"
-)
-
-
 def drawing_method(args):
     choice = getattr(args, "technique", "自动")
-    if choice == "自动":
-        if args.outfit == "静谧态":
-            return QUIET_TECHNIQUE
-        context = " ".join(filter(None, (args.scene, args.expression, args.custom_expression)))
-        interaction = re.search(
-            r"投喂|喂(?:我|你|她|他|霜璃|霜翎|阿屿)吃|早安|早上好|道早|问早|晚安|"
-            r"羞涩|害羞|羞怯|羞赧", context
-        )
-        choice = "第二种" if interaction else "第一种"
-    return TECHNIQUES.get(choice)
+    return TECHNIQUES.get("统一" if choice == "自动" else choice)
 
 
 # 时段只给出绘画建议，剧情和现场光源优先。
@@ -132,7 +123,7 @@ def scene_light(args):
     else:
         guide = LIGHTS[period]
     return (f"{period}。{guide} 以指定光源为先，按季节、天气、窗向和人物朝向调整。"
-            "亮边、反光和投影须与光源一致，保留细线和排线。")
+            "亮边、反光和投影须与光源一致，保留所选画法的用线和叠色。")
 
 
 def load_parts(root):
@@ -335,7 +326,10 @@ def build(args, root=ROOT):
     method = drawing_method(args)
     if method:
         lines.append("绘画技法：" + method)
-    if method == TECHNIQUES["第二种"]:
+    if method == TECHNIQUES["统一"]:
+        ref("唯一画风参考（小窝，须查看并传入）", STYLE_SAMPLE)
+        checks.append("脸与四肢用线和叠色一致，光影符合现场，不套用样图动作、背景或分格。")
+    if method in (TECHNIQUES["统一"], TECHNIQUES["第二种"]):
         lines.append("场景光影：" + scene_light(args))
     if args.scene:
         lines.append("场景与动作：" + args.scene)
@@ -379,9 +373,9 @@ def parse(argv=None):
                    help="指定双翼开合，默认依场景处理。画外不生效，解放态保留高展。")
     p.add_argument("--outfit", default="常服", help="常服、静谧态、解放态或明确指定的换装")
     p.add_argument("--technique", choices=("自动", *TECHNIQUES, "自定"), default="自动",
-                   help="自动时静谧态优先沿用星夜版，投喂、早晚安和羞涩互动用第二种及动态光影，其他用第一种。自定时另填画法。")
-    p.add_argument("--story-time", default="", help="第二种画法的剧情时间，如清晨、黄昏或 17:30")
-    p.add_argument("--light", default="", help="第二种画法单次指定的光影，覆盖时段建议")
+                   help="自动时统一使用窗边白龙娘轻嘘。第一种和第二种仅供明确指定旧画法，自定时另填画法。")
+    p.add_argument("--story-time", default="", help="统一或旧第二种画法的剧情时间，如清晨、黄昏或 17:30")
+    p.add_argument("--light", default="", help="统一或旧第二种画法单次指定的光影，覆盖时段建议")
     p.add_argument("--scene", default="", help="仅填写环境与动作，视角、取景与表情使用独立参数")
     return p.parse_args(argv)
 
