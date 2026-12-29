@@ -54,15 +54,28 @@ class SceneTests(unittest.TestCase):
                 self.assertIn(scene.TECHNIQUES["统一"], result["prompt"])
                 self.assertIn("场景光影：烛光", result["prompt"])
 
-    def test_style_reference_is_required_but_not_marked_sent(self):
-        sample = "霜璃的小窝/窗边白龙娘轻嘘.png"
+    def test_both_style_references_are_required_but_not_marked_sent(self):
+        samples = ["霜璃的小窝/霜璃_画风01_海边轻嘘.webp", "霜璃的小窝/霜璃_画风02_窗边轻嘘.webp"]
         for outfit in ("常服", "静谧态", "解放态", "冬装", "晚礼服", "春装"):
             with self.subTest(outfit=outfit):
                 result = plan("--outfit", outfit, "--scene", "早安")
                 styles = [r["path"] for r in result["references"] if "画风" in r["role"]]
-                self.assertEqual(styles, [sample])
+                self.assertEqual(styles, samples)
                 self.assertIn("未传图", result["status"])
                 self.assertIn("场景光影：清晨", result["prompt"])
+
+    def test_one_local_sample_does_not_replace_the_pair(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            shutil.copytree(scene.ROOT / scene.BASE / "提示词", root / scene.BASE / "提示词")
+            first = root / scene.STYLE_SAMPLES[0]
+            first.parent.mkdir(parents=True)
+            first.touch()
+            result = plan("--frame", "头像", "--light", "烛光", root=root)
+            styles = [r for r in result["references"] if "画风" in r["role"]]
+            self.assertEqual([r["local_file"] for r in styles], [True, False])
+            self.assertIn("未传图", result["status"])
+            self.assertIn("场景光影：烛光", result["prompt"])
 
     def test_single_style_and_explicit_overrides(self):
         for outfit, frame in itertools.product(("常服", "静谧态", "解放态", "雨衣"), ("全身", "半身", "头像")):
@@ -70,7 +83,7 @@ class SceneTests(unittest.TestCase):
                 args = ("--outfit", outfit, "--frame", frame, "--scene", "晚安")
                 custom = plan(*args, "--technique", "自定")
                 self.assertNotIn("绘画技法：", custom["prompt"])
-                self.assertNotIn("窗边白龙娘轻嘘", str(custom))
+                self.assertFalse(any("画风" in r["role"] for r in custom["references"]))
                 for choice, method in (("自动", scene.TECHNIQUES["统一"]), *scene.TECHNIQUES.items()):
                     result = plan(*args, "--technique", choice)
                     lines = result["prompt"].splitlines()
@@ -78,7 +91,8 @@ class SceneTests(unittest.TestCase):
                     self.assertEqual("场景光影：夜间" in result["prompt"], choice != "第一种")
                     self.assertIn("不继承设计图画风", result["prompt"])
                     if choice in ("自动", "统一"):
-                        self.assertEqual(result["references"].pop()["path"], scene.STYLE_SAMPLE.as_posix())
+                        for sample in reversed(scene.STYLE_SAMPLES):
+                            self.assertEqual(result["references"].pop()["path"], sample.as_posix())
                         self.assertIn("光影符合现场", result["review"].pop())
                     result["prompt"] = "\n".join(s for s in lines if not s.startswith(("绘画技法：", "场景光影：")))
                     self.assertEqual(result, custom)
@@ -236,7 +250,7 @@ class SceneTests(unittest.TestCase):
         head = plan("--frame", "头像", "--expression", "闭眼轻笑")
         self.assertEqual(set(head["selected"]), {"A01", "B06", "C01", "D03", "D06", "D07"})
         self.assertEqual([ref["path"] for ref in head["references"]],
-                         [p.as_posix() for p in (scene.BODY_SHEET, scene.DAILY_SHEET, scene.DAILY_PIN, scene.STYLE_SAMPLE)])
+                         [p.as_posix() for p in (scene.BODY_SHEET, scene.DAILY_SHEET, scene.DAILY_PIN, *scene.STYLE_SAMPLES)])
         self.assertNotIn("D04", head["detail_options"])
         self.assertIn("D05", plan("--frame", "半身", "--tail", "入画")["selected"])
         self.assertNotIn("D04", plan("--wings", "画外")["selected"])

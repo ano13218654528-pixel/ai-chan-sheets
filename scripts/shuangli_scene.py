@@ -50,12 +50,16 @@ for i, face in enumerate(FACES, 1):
     PARTS[f"B{i:02}"] = f"本张表情为「{face}」：([^。]+)"
 
 
-STYLE_SAMPLE = Path("霜璃的小窝/窗边白龙娘轻嘘.png")
+STYLE_SAMPLES = (
+    Path("霜璃的小窝/霜璃_画风01_海边轻嘘.webp"),
+    Path("霜璃的小窝/霜璃_画风02_窗边轻嘘.webp"),
+)
 TECHNIQUES = {
     "统一": (
-        "只按《窗边白龙娘轻嘘》取画法，不复制姿势、构图、衣饰或背景。灰紫细线随受光变化，"
-        "可见时上睫清晰、眼尾收细，淡紫虹膜上深下浅。银白发束分层，发梢轻细。"
-        "可见肌肤统一轻透叠色，形体转折柔和，叠压处收边清楚。衣褶用大色面概括，饰物局部提亮。"
+        "取海边图和窗边图共有的一套画法，不沿用样图的动作、构图、服饰、耳位、背景或光源。"
+        "灰紫细线迎光减淡，叠压处收边清楚。眼睛可见时上睫清晰、眼尾收细，淡紫虹膜上深下透。"
+        "银发先分宽束，再在外缘挑出细丝。脸与四肢统一轻透叠色，暖色薄铺，明暗沿曲面柔和过渡。"
+        "衣褶以宽色面转折，银饰与水晶只在棱面点亮。强光下保留暗部反光，柔光下分清相邻浅色层次。"
         "保持成年脸型与身体比例，按情节用眼神、嘴角和动作传情。"
     ),
     "第一种": "以细长连贯的曲线概括轮廓，起收笔渐细。先整块平涂，再沿形体分面叠色，保留干净的色块边界，只在转折处轻轻晕开。细节用几笔有疏密的短线点到为止。面部可见时沿原有眼形与脸型落笔，眼睑与下颌收线清楚，保留成年气质。",
@@ -327,8 +331,10 @@ def build(args, root=ROOT):
     if method:
         lines.append("绘画技法：" + method)
     if method == TECHNIQUES["统一"]:
-        ref("唯一画风参考（小窝，须查看并传入）", STYLE_SAMPLE)
-        checks.append("脸与四肢用线和叠色一致，光影符合现场，不套用样图动作、背景或分格。")
+        for number, sample in enumerate(STYLE_SAMPLES, 1):
+            ref(f"统一画风参考 {number}（小窝，两图均须查看并传入）", sample)
+        checks.append("逐张核对两图的查看与传入状态。脸与四肢用线和叠色一致，光影符合现场，"
+                      "明暗转折柔和，叠压边缘清楚，不套用样图动作、服饰、背景或分格。")
     if method in (TECHNIQUES["统一"], TECHNIQUES["第二种"]):
         lines.append("场景光影：" + scene_light(args))
     if args.scene:
@@ -373,7 +379,7 @@ def parse(argv=None):
                    help="指定双翼开合，默认依场景处理。画外不生效，解放态保留高展。")
     p.add_argument("--outfit", default="常服", help="常服、静谧态、解放态或明确指定的换装")
     p.add_argument("--technique", choices=("自动", *TECHNIQUES, "自定"), default="自动",
-                   help="自动时统一使用窗边白龙娘轻嘘。第一种和第二种仅供明确指定旧画法，自定时另填画法。")
+                   help="自动和统一均以海边、窗边两图共同定画法。第一种和第二种仅供明确指定旧画法，自定时另填画法。")
     p.add_argument("--story-time", default="", help="统一或旧第二种画法的剧情时间，如清晨、黄昏或 17:30")
     p.add_argument("--light", default="", help="统一或旧第二种画法单次指定的光影，覆盖时段建议")
     p.add_argument("--scene", default="", help="仅填写环境与动作，视角、取景与表情使用独立参数")
