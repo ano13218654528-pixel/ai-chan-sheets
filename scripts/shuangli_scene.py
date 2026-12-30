@@ -14,7 +14,7 @@ SHEET = BASE / "原图切片"
 THREE = SHEET / "横版完整设定图_01_三视图_原图.png"
 DAILY_SHEET = BASE / "霜璃_默认常服三视图.png"
 DAILY_PARTS = DETAIL / "霜璃_双层裙摆与单层水袖.png"
-DAILY_PIN = DETAIL / "霜璃_屿星璃结_定稿.png"
+DAILY_PIN = DETAIL / "霜璃_屿星璃结_竖晶藏星版.png"
 BODY_SHEET = BASE / "霜璃_角色三视图_修长龙翼试案.png"
 QUIET_SHEET = BASE / "霜璃_群星礼装_Astra星穹加冕_静谧态三视图_星夜版.png"
 RELEASED_SHEET = BASE / "霜璃_群星礼装_Astra星穹加冕_解放态三视图_萃霜版.png"
@@ -168,6 +168,9 @@ def load_parts(root):
     return parts, sources
 
 
+BACK_VIEWS = ("背面", "斜后", "回眸")
+
+
 def build(args, root=ROOT):
     parts, sources = load_parts(root)
     view, angle = VIEWS[args.view]
@@ -181,6 +184,7 @@ def build(args, root=ROOT):
     if args.view == "背面" and (args.expression or args.custom_expression):
         raise ValueError("正背面看不到表情。要露出表情可用回眸")
     standard = args.outfit == "常服"
+    wear_pin = standard or getattr(args, "keep_pin", False)
     selected, lines, checks, references = {}, [], [], []
 
     def use(code):
@@ -194,7 +198,8 @@ def build(args, root=ROOT):
     ref("角色三视图", BODY_SHEET if standard else THREE)
     if standard:
         ref("默认常服三视图", DAILY_SHEET)
-        ref("左鬓屿星璃结", DAILY_PIN)
+    if wear_pin:
+        ref("左鬓屿星璃结（竖晶藏星版）", DAILY_PIN)
     lines.append(f"成年白龙娘霜璃，{args.frame}构图，{angle}。按可见角度核对" +
                  "、".join(use(x) for x in view.split()) + "。")
     if full:
@@ -211,12 +216,15 @@ def build(args, root=ROOT):
         ref("六视角透视基准", index["reference_image"]["path"])
         if not standard:
             ref("翼根与翼膜", index["wing_detail"]["path"])
-        lines.append("一对修长的白色蝠形龙翼，左右翼根分别刚性固定在同侧肩胛，长发可遮根。"
-                     "双翼展开面的横轴与双肩连线在三维空间中严格平行，随上半身同步转向、俯仰和侧倾。"
+        lines.append("一对修长的白色蝠形龙翼，翼根各接上背同侧肩胛骨内侧略下方的独立翼带骨，脊柱两侧各一处，背中线留空。翼根随胸廓转动，单独转头或抬臂不带动翼根。长发可遮根。"
+                     "以胸廓上的自然肩线为准，双翼展开面横轴与其在三维空间中平行，随上半身同步转向、俯仰和侧倾。"
                      "两翼均须可辨，禁止共用脊柱中央一点、腰部长翼、悬空或脱离肩线平铺。"
                      "白色翼骨呈流畅长弧，关节轻描，" + use("D04"))
         lines.append("修长龙翼版已采用日常尺寸。仅从湖畔指尖萤火修翼版换算时，以同侧翼根为锚缩到 80%，只换算一次。"
                      "保持翼根位置，开合只改变角度，翼骨长度不随情绪改变。")
+        if args.view in BACK_VIEWS:
+            lines.append("按翼根位置修正图的实心点定位，不重复内收。背部有衣料覆盖时，两个开口分别对准同侧翼根，中间保留连续布面。肩甲、披风和背饰避开翼根。")
+            checks.append("逐侧核对覆鳞翼根与开口，注意远侧透视缩短。沿用修正位置，不重复内收。")
         if args.outfit != "解放态":
             if args.wing_pose == "激动":
                 lines.append("激动时双翼比平时多展开一些，仍留有余量。")
@@ -231,8 +239,8 @@ def build(args, root=ROOT):
                          "露出独立翼尖、连续翼骨和相连翼膜。")
         checks.extend([
             "龙翼数量：仅左、右两翼。数翼根和翼腕，勿把同一翼的多根翼指当作多翼。",
-            "龙翼随动：核对双翼横轴与三维肩线、躯干俯仰和侧倾，近远翼与近远肩须同侧。",
-            "龙翼连续性：从左右肩胛分别追到翼腕、翼指和翼膜，翼骨不接臂环。"
+            "龙翼随动：核对双翼横轴与胸廓朝向、俯仰和侧倾，近远翼与近远肩须同侧。",
+            "龙翼连续性：从左右翼根分别追到翼腕、翼指和翼膜，翼骨不接臂环。"
             "反查头后、肩旁的每片翼膜，无法归入两翼或只见孤立翼尖即不通过。",
         ])
     else:
@@ -255,14 +263,16 @@ def build(args, root=ROOT):
     if not portrait:
         lines.append("银白长卷发自然垂至骨盆附近，发梢蓬松外卷。按构图自然裁切。")
         checks.append("发尾入画时核对骨盆附近的自然落点，区分发束、水袖和裙摆。")
-    if standard:
-        lines.append("角色左侧鬓发、耳廓上方佩戴「屿星璃结」。银白交织结中央镂空，两条淡紫缎带向后舒展。"
-                     "上带沿带面镶银边长菱形紫水晶，下带绣浅金四芒星和星点。发饰无垂链，露出微翘的耳尖。")
-        checks.append("屿星璃结随头转动，核对上带水晶、下带星纹。发饰不挡耳廓，不压低耳根，耳坠独立挂在耳垂。")
+    if wear_pin:
+        lines.append("角色左鬓、耳廓上方佩戴「屿星璃结」竖晶藏星版。正面看在右，背面看在左。"
+                     "银白镂空交织结中央竖嵌菱形紫水晶，晶内一颗浅金四芒星。"
+                     "沿用单品图尺寸，不再缩小。发饰无缎带、无垂链，不沿用其他参考图中的旧发饰。")
+        checks.append("屿星璃结随头转动不换边，核对竖晶藏星、无缎带、无垂链。"
+                      "发饰不挡耳廓、不压耳根，耳坠独立挂在耳垂。")
     else:
         lines.append("角色左侧鬓边佩戴以" + use("D01") + "发饰。")
     lines.append("耳坠自上而下为" + use("D06") + "。")
-    checks.append("双角、尖耳各一对，分别接回头部，允许透视缩短和自然遮挡。发束有层次，花结按人物左右核对。")
+    checks.append("双角、尖耳各一对，分别接回头部，允许透视缩短和自然遮挡。发束有层次，发饰按人物左右核对。")
     if portrait and args.outfit in ("静谧态", "解放态"):
         if args.outfit == "静谧态":
             ref("群星礼装领口", QUIET_SHEET)
@@ -328,7 +338,7 @@ def build(args, root=ROOT):
             lines.append(face + "，" + emotion + "。")
         checks.append("眉、眼、唇传达目标神态，表情变化不改变眼型、脸型或视角。")
     lines.append("人物三视图只定身份与形体，服装图只定衣装设计，道具图只定部件与佩戴关系。"
-                 + ("龙翼透视图只定翼根、透视与遮挡。" if wings else "")
+                 + ("六视角基准只定透视与遮挡，翼根位置按独立翼带骨核对。" if wings else "")
                  + "不继承设计图画风。线条、铺色、笔触、收边、脸部表现和成熟度只按选定的唯一画法处理。")
     checks.append("对照唯一画法检查线条、铺色、笔触、收边、可见脸部表现和成熟度，核对设计图有无带入原画风。")
     method = drawing_method(args)
@@ -355,12 +365,15 @@ def build(args, root=ROOT):
         "D07": DETAIL / "D07_后发与呆毛.webp",
     }
     extra = {k: v.as_posix() for k, v in extra.items() if k in selected}
-    if standard:
+    if wear_pin:
         extra["屿星璃结"] = DAILY_PIN.as_posix()
+    if standard:
         if not portrait:
             extra["裙身与袖口"] = DAILY_PARTS.as_posix()
         if wings:
             extra["翼根与翼膜"] = index["wing_detail"]["path"]
+    if wings and args.view in BACK_VIEWS:
+        extra["翼根位置与背部开口（小窝）"] = index["wing_root_guide"]["path"]
     if any(key.startswith("B") for key in selected):
         extra["B"] = (SHEET / "横版完整设定图_02_表情_原图.png").as_posix()
     return {
@@ -383,6 +396,7 @@ def parse(argv=None):
         p.add_argument(opt, choices=["自动", "入画", "画外"], default="自动")
     p.add_argument("--wing-pose", choices=("自动", "日常", "激动"), default="自动",
                    help="指定双翼开合，默认依场景处理。画外不生效，解放态保留高展。")
+    p.add_argument("--keep-pin", action="store_true", help="换装时仍佩戴竖晶藏星版屿星璃结。常服默认佩戴。")
     p.add_argument("--outfit", default="常服", help="常服、静谧态、解放态或明确指定的换装")
     p.add_argument("--technique", choices=("自动", *TECHNIQUES, "自定"), default="自动",
                    help="自动和统一均以海边、窗边两图共同定画法。第一种和第二种仅供明确指定旧画法，自定时另填画法。")

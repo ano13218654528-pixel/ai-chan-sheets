@@ -176,6 +176,22 @@ class SceneTests(unittest.TestCase):
         self.assertIn("双翼高展", special)
         self.assertNotIn("放松轻收", special)
 
+    def test_wing_sockets_follow_the_back(self):
+        guide = "霜璃的小窝/霜璃_翼根位置修正参考.png"
+        for view, outfit in itertools.product(scene.VIEWS, ("常服", "静谧态", "解放态")):
+            with self.subTest(view=view, outfit=outfit):
+                result = plan("--view", view, "--outfit", outfit)
+                self.assertIn("同侧肩胛骨内侧略下方的独立翼带骨", result["prompt"])
+                self.assertIn("背中线留空", result["prompt"])
+                self.assertIn("单独转头或抬臂不带动翼根", result["prompt"])
+                back = view in ("背面", "斜后", "回眸")
+                self.assertEqual(back, "两个开口" in result["prompt"])
+                self.assertEqual(back, guide in result["detail_options"].values())
+                self.assertEqual(result["prompt"].count("80%"), 1)
+        hidden = plan("--view", "回眸", "--wings", "画外")
+        self.assertNotIn("翼带骨", hidden["prompt"])
+        self.assertNotIn(guide, hidden["detail_options"].values())
+
     def test_counts_follow_framing(self):
         for wings, tail in itertools.product(("入画", "画外"), repeat=2):
             result = plan("--frame", "半身", "--wings", wings, "--tail", tail)
@@ -321,17 +337,39 @@ class SceneTests(unittest.TestCase):
         for frame in ("头像", "半身", "全身"):
             with self.subTest(frame=frame):
                 result = plan("--frame", frame)
-                for phrase in ("屿星璃结", "上带沿带面镶银边长菱形紫水晶", "下带绣浅金四芒星", "发饰无垂链"):
+                for phrase in ("屿星璃结", "竖嵌菱形紫水晶", "晶内一颗浅金四芒星", "无缎带、无垂链"):
                     self.assertIn(phrase, result["prompt"])
                 self.assertIn("耳坠独立挂在耳垂", "".join(result["review"]))
                 self.assertEqual(result["detail_options"]["屿星璃结"],
-                                 (scene.DETAIL / "霜璃_屿星璃结_定稿.png").as_posix())
+                                 (scene.DETAIL / "霜璃_屿星璃结_竖晶藏星版.png").as_posix())
                 self.assertIn("D06", result["selected"])
                 self.assertEqual("D01" in result["selected"], frame != "头像")
         for outfit in ("静谧态", "解放态", "雨衣"):
             result = plan("--outfit", outfit)
             self.assertNotIn("屿星璃结", result["prompt"])
             self.assertNotIn("屿星璃结", result["detail_options"])
+
+    def test_keep_pin_during_costume_change(self):
+        for outfit in ("常服", "银甲", "静谧态", "解放态"):
+            with self.subTest(outfit=outfit):
+                result = plan("--outfit", outfit, "--keep-pin")
+                refs = [item["path"] for item in result["references"]]
+                self.assertEqual(refs.count(scene.DAILY_PIN.as_posix()), 1)
+                self.assertIn("竖晶藏星", result["prompt"])
+                self.assertIn("竖晶藏星", "".join(result["review"]))
+                self.assertNotRegex(result["prompt"], "上带|下带|两条淡紫缎带|玫瑰花形发饰")
+                self.assertEqual("常服" == outfit, scene.DAILY_SHEET.as_posix() in refs)
+
+    def test_current_prompt_files_use_crystal_pin(self):
+        for path in (scene.ROOT / scene.BASE / "提示词").glob("*.json"):
+            if path.name.startswith("C03_"):  # 旧罩衣单品存档
+                continue
+            item = json.loads(path.read_text(encoding="utf-8"))
+            with self.subTest(file=path.name):
+                self.assertIn("晶内一颗浅金四芒星", item["prompt"])
+                self.assertNotRegex(item["prompt"], "下带|两条淡紫缎带|星纹在下|太阳穴上方的白玫瑰")
+                if path.name[0] in "AB":
+                    self.assertIn(scene.DAILY_PIN.as_posix(), item["refs"])
 
     def test_costume_is_local_to_one_scene(self):
         for name, feature in (("静谧态", "实体双环"), ("解放态", "星体球"), ("雨衣", "雨衣")):
