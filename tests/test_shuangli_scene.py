@@ -442,6 +442,27 @@ class SceneTests(unittest.TestCase):
             self.assertNotIn("斜向银链", result["prompt"])
             self.assertNotIn("前胸斜链", "".join(result["review"]))
 
+    def test_current_references_in_scene_plans(self):
+        for outfit in ("常服", "睡衣", "静谧态", "解放态"):
+            for view in scene.VIEWS:
+                data = plan("--outfit", outfit, "--view", view)
+                refs = {r["role"]: r["path"] for r in data["references"]}
+                self.assertEqual(refs["角色三视图"], scene.BODY_SHEET.as_posix())
+                self.assertEqual(refs["翼根与翼膜"], data["detail_options"]["D04"])
+                self.assertTrue(refs["翼根与翼膜"].endswith("/D04_龙翼.webp"))
+                self.assertNotIn("精灵长尖耳", data["prompt"])
+                self.assertNotIn("玫瑰花形发饰", data["prompt"])
+                if outfit != "常服":
+                    self.assertNotIn("D01", data["selected"])
+
+    def test_reject_incomplete_wing_index(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            shutil.copytree(scene.ROOT / scene.BASE / "提示词", root / scene.BASE / "提示词")
+            (root / scene.BASE / "龙翼透视参考索引.json").write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "同一提交"):
+                plan(root=root)
+
     def test_daily_hairpin_and_separate_earrings(self):
         for frame in ("头像", "半身", "全身"):
             with self.subTest(frame=frame):
