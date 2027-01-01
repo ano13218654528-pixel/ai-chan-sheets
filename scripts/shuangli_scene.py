@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = Path("设定图/02_GPT娘_白龙娘")
 DETAIL = BASE / "霜璃人设细节"
 SHEET = BASE / "原图切片"
-THREE = SHEET / "横版完整设定图_01_三视图_原图.png"
 DAILY_SHEET = BASE / "霜璃_默认常服三视图.png"
 DAILY_PARTS = DETAIL / "霜璃_双层裙摆与单层水袖.png"
 DAILY_PIN = DETAIL / "霜璃_屿星璃结_竖晶藏星版.png"
@@ -373,6 +372,8 @@ def build(args, root=ROOT):
     checks.append("逐人核对入画的四肢。沿关节追到手脚，每手五指，遮挡处不补出额外指尖。")
     if wings:
         index = json.loads((root / BASE / "龙翼透视参考索引.json").read_text(encoding="utf-8"))
+        if not {"wing_motion", "wing_detail", "wing_root_guide", "reference_image"} <= index.keys():
+            raise ValueError("龙翼索引缺少当前字段，请取与脚本同一提交的龙翼透视参考索引.json")
         ref("六视角透视基准", index["reference_image"]["path"])
         ref("翼根与翼膜", index["wing_detail"]["path"])
         ref("翼根实心点定位", Path(index["wing_root_guide"]["path"]).name)
@@ -433,7 +434,7 @@ def build(args, root=ROOT):
         checks.append("屿星璃结随头转动不换边，核对竖晶藏星、无缎带、无垂链。"
                       "发饰不挡耳廓、不压耳根，耳坠独立挂在耳垂。")
     else:
-        lines.append("角色左侧鬓边佩戴以" + use("D01") + "发饰。")
+        lines.append("发饰按当次换装要求与对应定稿处理，不从旧图补加发饰。")
     lines.append("耳坠自上而下为" + use("D06") + "。")
     checks.append("双角、尖耳各一对，分别接回头部，允许透视缩短和自然遮挡。发束有层次，发饰按人物左右核对。")
     if portrait and args.outfit in ("静谧态", "解放态"):
@@ -533,11 +534,12 @@ def build(args, root=ROOT):
         "D01": DETAIL / "D01_白玫瑰花结.webp",
         "D02": DETAIL / "D02_银链腰饰.webp",
         "D03": DETAIL / "D03_龙角.webp",
-        "D04": BODY_SHEET,
         "D06": DETAIL / "D06_水晶耳坠与腕饰.webp",
         "D07": DETAIL / "D07_后发与呆毛.webp",
     }
     extra = {k: v.as_posix() for k, v in extra.items() if k in selected}
+    if wings:
+        extra["D04"] = index["wing_detail"]["path"]
     if wear_pin:
         extra["屿星璃结"] = DAILY_PIN.as_posix()
     if standard:
