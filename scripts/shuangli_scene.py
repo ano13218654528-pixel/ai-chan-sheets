@@ -237,10 +237,13 @@ def rig_options(args, wings):
     opt = dict(twist=0, lean=0, roll=0, right=0, left=0, bendR=0, bendL=0,
                az=AZIMUTH[args.view], el=-30 if low else 25 if re.search("俯视|俯拍", scene) else 0,
                distance=220 if low else 260, wings=wings)
+    # Angles are relative to the torso. The back-three-quarter preset looks over the shoulder.
+    opt.update(headYaw=-60 if args.view == "回眸" else 0, headPitch=0, headRoll=0)
     for side, hip, knee in (("右", "right", "bendR"), ("左", "left", "bendL")):
         if re.search(f"抬起?{side}(膝|腿)|{side}(膝|腿)抬起", scene):
             opt[hip], opt[knee] = 80, 65
     for names, values, limits in [
+        (("headYaw", "headPitch", "headRoll"), args.head, (65, 28, 28)),
         (("twist", "lean", "roll"), args.torso, (90, 60, 45)),
         (("right", "bendR", "left", "bendL"), args.legs, (125, 150, 125, 150)),
         (("az", "el", "distance"), args.camera, (360, 85, 2000)),
@@ -504,6 +507,7 @@ def build(args, root=ROOT):
     lines.append("人物三视图只定身份与形体，服装图只定衣装设计，道具图只定部件与佩戴关系。"
                  + ("六视角基准只定透视与遮挡，翼根位置按独立翼带骨核对。" if wings else "")
                  + "不继承设计图画风。线条、铺色、笔触、收边、脸部表现和成熟度只按选定的唯一画法处理。")
+    checks.append("对照龙角近景和眼线，核角根、弧度、分节及角尖投影。区分歪头和角长异常。")
     checks.append("对照唯一画法检查线条、铺色、笔触、收边、可见脸部表现和成熟度，核对设计图有无带入原画风。")
     method = drawing_method(args)
     if method:
@@ -553,19 +557,21 @@ def build(args, root=ROOT):
         extra["B"] = (SHEET / "横版完整设定图_02_表情_原图.png").as_posix()
     if args.outfit_ref:
         ref("当次换装参考", args.outfit_ref.resolve())
-    if portrait and any((args.rig_out, args.torso, args.legs, args.camera)):
-        raise ValueError("头像不生成全身结构参考")
-    if not portrait:
-        options = rig_options(args, wings)
-        if wings:
-            presets = motion["presets"]
-            options["open"] = (100 if args.outfit == "解放态" else
-                               presets["半展开"] if args.wing_pose == "激动" else
-                               presets.get(args.wing_pose, presets["日常微收"]))
+    if portrait and args.legs:
+        raise ValueError("头像不使用腿部参数")
+    options = rig_options(args, wings)
+    if wings:
+        presets = motion["presets"]
+        options["open"] = (100 if args.outfit == "解放态" else
+                           presets["半展开"] if args.wing_pose == "激动" else
+                           presets.get(args.wing_pose, presets["日常微收"]))
+    body_frame = wings or full or (not portrait and not upper)
+    options["close"] = not body_frame
+    lines.append("霜璃双角固定于头部，沿头部中线镜像，角根间距、曲线长度、弧度和分节固定。"
+                 "依头部姿态和透视投影，允许远角缩短与角尖自然高低差，不单独拉伸或强行对齐。")
     package = {}
-    needs_rig = wings or full or (not portrait and not upper)
     if not debug:
-        required = ["耳根上缘", "耳尖略高"]
+        required = ["耳根上缘", "耳尖略高", "双角固定于头部", "角尖自然高低差"]
         if args.view != "背面":
             required.extend(["窗边图", "读书图", "原脸型"])
         if wear_pin:
@@ -584,19 +590,29 @@ def build(args, root=ROOT):
         boards.inspect_sources(root, references)
     folder = None if debug else boards.workdir(args.output_dir)
     try:
-        target = args.rig_out or (folder / "pose.png" if folder and needs_rig else None)
+        target = args.rig_out or (folder / "pose.png" if folder else None)
         if target:
+            start = len(references)
             write_reference(target, options)
-            ref("同机位结构草模，仅核上背、翼架与腿部透视，忽略手臂姿态和配色", target.resolve())
-            lines.append("以附加的结构草模核对可见部位，保留指定取景和动作，不照搬草模外观。")
-            checks.append("核实草模与当次动作和视角一致后查看并传入，未匹配须调整。")
+            if body_frame:
+                ref("同机位结构草模，核胸廓、双角与可见翼架及四肢透视", target.resolve())
+            if folder and body_frame:
+                detail = folder / "horns.png"
+                write_reference(detail, dict(options, close=True, cropFromBody=True))
+            else:
+                detail = target
+            if folder or not body_frame:
+                ref("龙角近景，仅核头部朝向、双角形状与投影", detail.resolve())
+            lines.append("只取结构图中可见部位的姿态。龙角近景仅作几何参考，"
+                         "不照搬示意头脸、方向标记、手臂、配色或裁切，保留人物定稿和指定取景。")
+            checks.append("核实模型头部角度与镜头、动作一致后再传入。")
         if folder:
-            if target:
-                boards.inspect_sources(root, references[-1:])
-                if any(r["sha256"] == references[-1]["sha256"] for r in references[:-1]):
-                    raise ValueError("结构图与素材重复")
-                if references[-1]["size"] != [900, 1080]:
-                    raise ValueError("结构图尺寸异常")
+            generated = references[start:]
+            boards.inspect_sources(root, generated)
+            if len({r["sha256"] for r in references}) != len(references):
+                raise ValueError("结构图与素材重复")
+            if any(r["size"] != [900, 1080] for r in generated):
+                raise ValueError("结构图尺寸异常")
             checks.insert(0, "核人数、角色归属、取景、动作和场景：" + args.scene)
             if not portrait:
                 checks.append("沿肩、肘、腕检查手臂与手指，遮挡处不补画；核对服装和接触位置。")
@@ -611,7 +627,7 @@ def build(args, root=ROOT):
         raise
     return {
         **package,
-        **({"rig": options} if not portrait else {}),
+        "rig": options,
         "selected": dict(sorted(selected.items())), "prompt": "\n".join(lines),
         "references": references,
         "detail_options": extra,
@@ -647,6 +663,8 @@ def parse(argv=None):
     p.add_argument("--light", default="", help="统一、旧双图或第二种画法单次指定的光影，覆盖时段建议")
     p.add_argument("--scene", default="", help="仅填写环境与动作，视角、取景与表情使用独立参数")
     p.add_argument("--rig-out", type=Path, help="输出姿态参考 PNG，需 Node.js 18+")
+    p.add_argument("--head", type=float, nargs=3, metavar=("转头", "仰头", "歪头"),
+                   help="相对胸廓的头部角度，正值依次向本人左转、抬头、向本人左肩倾斜")
     p.add_argument("--torso", type=float, nargs=3, metavar=("扭转", "后仰", "侧倾"))
     p.add_argument("--legs", type=float, nargs=4, metavar=("右髋", "右膝", "左髋", "左膝"))
     p.add_argument("--camera", type=float, nargs=3, metavar=("方位", "仰角", "距离"))
