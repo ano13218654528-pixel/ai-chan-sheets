@@ -305,13 +305,35 @@ def build(args, root=ROOT):
         references.append({"role": role, "path": Path(path).as_posix(),
                            "local_file": (root / path).is_file()})
 
-    ref("角色三视图", BODY_SHEET if standard else THREE)
+    ref("角色三视图", BODY_SHEET)
+    ref("尖耳位置与长度", DETAIL / "霜璃_尖耳三视角参考.png")
+    if args.view != "背面":
+        for name, role in (("1000013893", "窗边轻嘘，日常眼形与脸颊"),
+                           ("1000013885", "低头读书，眼睑透视与下颌")):
+            paths = [folder / (name + ext) for folder in (Path("."), Path("upload"))
+                     for ext in (".png", ".webp")]
+            ref("面部身份：" + role, next((p for p in paths if (root / p).is_file()), paths[0]))
+        lines.append("两张面部母图只定身份。窗边图看眼距、眼裂长度、淡紫虹膜比例与脸颊弧线，"
+                     "读书图补低头时眼睑遮挡、鼻口与下颌透视。先校正头部倾斜再对照眼角。"
+                     "困倦只调整眼睑开合与神态，不拉长眼角、不削尖下巴。"
+                     "不照搬旧发饰、手势、半眯眼、明暗或笔触。")
+        checks.append("对照两张面部母图核眼距、眼角、虹膜、脸颊与下巴，区分低头透视和五官变形。")
+    lines.append("尖耳沿用耳位定稿的形状与长度。平视耳根上缘齐上眼睑，耳垂近鼻底，"
+                 "向外向后微挑，耳尖略高于同侧眼角。随头转动，远耳可缩短或遮挡。")
+    ring = getattr(args, "ring", "自动")
+    if ring == "可见" or (ring == "自动" and not portrait):
+        ref("婚戒（左手无名指可见时）", "霜璃_婚戒_白龙环抱紫晶.webp")
+        lines.append("本人左手无名指可见时只戴一枚银白小龙环抱椭圆深紫晶的婚戒，"
+                     "星翼、鳞尾与四芒星交织戒臂。遮挡只画可见段，不改变手势。")
+        checks.append("先查小窝婚戒佩戴说明，沿左肩追到小指旁无名指，核对戒指归属。")
+    elif ring == "戴戒前":
+        lines.append("回画戴戒前，不佩戴婚戒。")
     if standard:
         ref("默认常服三视图", DAILY_SHEET)
     if wear_pin:
         ref("左鬓屿星璃结（竖晶藏星版）", DAILY_PIN)
     lines.append(f"成年白龙娘霜璃，{args.frame}构图，{angle}。按可见角度核对" +
-                 "、".join(use(x) for x in view.split()) + "。")
+                 "、".join(use(x).replace("精灵长尖耳", "定稿尖耳") for x in view.split()) + "。")
     if full:
         ref("全身比例（小窝，仅校准体段长度）", PROPORTION_SAMPLE)
         lines.append("霜璃人形净身高 168 厘米，赤足直立为 7.5 头身。头长从头顶到下巴下缘，"
@@ -320,20 +342,23 @@ def build(args, root=ROOT):
         checks.append("霜璃直立一头长约 22.4 厘米。核对身体比例时考虑鞋跟、关节弯曲和透视，"
                       "避免单独拉长小腿或压缩头部。用带刻度的比例基准图复核，"
                       "遮挡或透视使头顶、下巴或足底难定位时注明估计范围或无法测量。")
-    if not portrait:
+    upper = getattr(args, "upper_only", False)
+    if upper and args.frame != "半身":
+        raise ValueError("--upper-only 仅用于半身")
+    if not portrait and not upper:
         scope = "全身" if full else "仅腰胯或屈腿入画时"
         ref(f"霜璃体形（{scope}，只看腰胯与腿部）", FORM_SHEET)
         lines.append("体形三视图只取霜璃的腰胯过渡和腿部体积，发型、服装、翼尾、饰品、姿势与画风按本场设定。")
         checks.append("对照体形三视图检查霜璃可见的腰胯与腿部。不要带入训练服、盘发或隐藏翼尾的处理。")
-    pose, review = pose_guidance(args.frame)
+    pose, review = pose_guidance("头像" if upper else args.frame)
     lines.extend(pose)
     checks.extend(review)
     checks.append("逐人核对入画的四肢。沿关节追到手脚，每手五指，遮挡处不补出额外指尖。")
     if wings:
         index = json.loads((root / BASE / "龙翼透视参考索引.json").read_text(encoding="utf-8"))
         ref("六视角透视基准", index["reference_image"]["path"])
-        if not standard:
-            ref("翼根与翼膜", index["wing_detail"]["path"])
+        ref("翼根与翼膜", index["wing_detail"]["path"])
+        ref("翼根实心点定位", Path(index["wing_root_guide"]["path"]).name)
         lines.append("一对修长的白色蝠形龙翼，翼根各接上背同侧肩胛骨内侧略下方的独立翼带骨，脊柱两侧各一处，背中线留空。翼根随胸廓转动，单独转头或抬臂不带动翼根。长发可遮根。"
                      "以胸廓上的自然肩线为准，双翼展开面横轴与其在三维空间中平行，随上半身同步转向、俯仰和侧倾。"
                      "两翼均须可辨，禁止共用脊柱中央一点、腰部长翼、悬空或脱离肩线平铺。"
@@ -387,7 +412,7 @@ def build(args, root=ROOT):
     if wear_pin:
         lines.append("角色左鬓、耳廓上方佩戴「屿星璃结」竖晶藏星版。正面看在右，背面看在左。"
                      "银白镂空交织结中央竖嵌菱形紫水晶，晶内一颗浅金四芒星。"
-                     "沿用单品图尺寸，不再缩小。发饰无缎带、无垂链，不沿用其他参考图中的旧发饰。")
+                     "沿用单品图尺寸，不再缩小。发饰无流苏、无缎带、无垂链，不沿用其他参考图中的旧发饰。")
         checks.append("屿星璃结随头转动不换边，核对竖晶藏星、无缎带、无垂链。"
                       "发饰不挡耳廓、不压耳根，耳坠独立挂在耳垂。")
     else:
@@ -466,6 +491,7 @@ def build(args, root=ROOT):
     if method:
         lines.append("绘画技法：" + method)
     if method == TECHNIQUES["统一"]:
+        lines.append("默认三张画风原图独立传入，依次只取逆光与局部补光、明亮环境的体积与投影、自然光冷暖反射。")
         for number, (sample, role) in enumerate(zip(STYLE_SAMPLES, STYLE_ROLES), 1):
             # 同一上传在对话附件中保留 .jpg 文件名，在文件库中以 .webp 保存。
             attachment = Path("upload") / sample.with_suffix(".jpg")
@@ -520,7 +546,39 @@ def build(args, root=ROOT):
             ref("同机位结构草模，仅核上背、翼架与腿部透视，忽略手臂姿态和配色", args.rig_out.resolve())
             lines.append("以附加的结构草模核对可见部位，保留指定取景和动作，不照搬草模外观。")
             checks.append("核实草模与当次动作和视角一致后查看并传入，未匹配须调整。")
+    boards = getattr(args, "boards", None)
+    strict = getattr(args, "preflight", False)
+    if boards and (not strict or method != TECHNIQUES["统一"]):
+        raise ValueError("--boards 仅配合默认三图与 --preflight")
+    if strict:
+        import subprocess
+        required = ["耳根上缘", "耳尖略高"]
+        if args.view != "背面":
+            required.extend(["窗边图", "读书图"])
+        if wear_pin:
+            required.extend(["竖嵌菱形紫水晶", "无流苏"])
+        if ring == "可见" or (ring == "自动" and not portrait):
+            required.append("左手无名指")
+        missing = ["提示词缺少" + key for key in required if key not in "".join(lines)]
+        if (wings or full or (not portrait and not upper)) and not args.rig_out:
+            missing.append("--rig-out")
+        files = [root / r["path"] for r in references]
+        if boards:
+            slots = [root / r["path"] for r in references if r["role"].startswith("统一画风参考")] + list(boards)
+            if len(slots) != 5:
+                raise ValueError("需要三张独立画风原图和两张参考板")
+            files.extend(boards)
+        for path in files:
+            if not path.is_file() or subprocess.run(
+                    ["identify", "-regard-warnings", str(path.resolve())],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+                missing.append(str(path))
+        if missing:
+            raise ValueError("缺少或无法读取：" + "、".join(missing))
+        if boards and len({hashlib.sha256(p.read_bytes()).digest() for p in slots}) != 5:
+            raise ValueError("五个传图位置存在重复文件")
     return {
+        **({"input_slots": [str(p) for p in slots]} if boards else {}),
         **({"rig": options} if not portrait else {}),
         "selected": dict(sorted(selected.items())), "prompt": "\n".join(lines),
         "references": references,
@@ -532,6 +590,10 @@ def build(args, root=ROOT):
 
 def parse(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--ring", choices=("自动", "可见", "遮挡", "戴戒前"), default="自动")
+    p.add_argument("--upper-only", action="store_true", help="半身未露腰胯、屈腿")
+    p.add_argument("--preflight", action="store_true", help="严格核对本地图片，需要 ImageMagick")
+    p.add_argument("--boards", type=Path, nargs=2, help="默认三图模式附加的身份板与结构板，配合 --preflight")
     p.add_argument("--view", choices=VIEWS, default="正面")
     p.add_argument("--frame", choices=["全身", "半身", "头像"], default="全身")
     expr = p.add_mutually_exclusive_group()
