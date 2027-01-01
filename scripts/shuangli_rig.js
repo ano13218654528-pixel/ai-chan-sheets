@@ -117,10 +117,32 @@ function rotate(p,yaw,pitch,roll){
  const x=p[0]*co(c)-v*si(c),y=p[0]*si(c)+v*co(c)
  return [x*co(a)+z*si(a),y,z*co(a)-x*si(a)]
 }
-const defaults={twist:0,lean:0,roll:0,right:0,left:0,bendR:0,bendL:0,az:180,el:0,distance:260,open:44,wings:true}
+const defaults={headYaw:0,headPitch:0,headRoll:0,twist:0,lean:0,roll:0,right:0,left:0,bendR:0,bendL:0,az:180,el:0,distance:260,open:44,wings:true}
 const suit=[189,184,224],shade=[69,61,115],pearl=[246,241,252]
 function profile(rows,light=suit){
  loft(rows.map(([y,w,d,z=0])=>[0,y,z,w,d]),light,shade)
+}
+// One right half in head-local coordinates, mirrored after ring construction.
+function makeHorns(head){
+ const axis=t=>[6.45+3.55*t+1.15*si(2*Math.PI*t),29.4+15.1*t,0.4+8.5*t+3.1*t*t]
+ const curves=[]
+ for(const side of [-1,1]){
+  const mirror=([x,y,z])=>[side*x,y,z]
+  const ring=(t,v)=>{
+   const tangent=norm(sub(axis(t+.001),axis(t-.001)))
+   const a=norm(cross(tangent,[0,0,1])),b=cross(tangent,a)
+   const u=2*Math.PI*v
+   const normal=add(mul(a,co(u)),mul(b,si(u)))
+   const r=2.78*(1-t)**.83*(1+.06*co(6*u))*(1-.085*co(t*14*Math.PI))
+   return [mirror(add(axis(t),mul(normal,r))),mirror(normal)]
+  }
+  for(let i=0;i<7;i++){
+   surface(5,18,(u,v)=>ring((i+u)/7,v),bone,[155,126,197])
+   if(i)surface(1,18,(u,v)=>{const [p,n]=ring((i+.076*u)/7,v);return [add(p,mul(n,.044)),n]},[207,186,229],[107,86,158])
+  }
+  curves.push(Array.from({length:71},(_,k)=>head(mirror(axis(k/70)))))
+ }
+ return curves
 }
 function buildRig(options={}){
  const o={...defaults,...options}
@@ -131,9 +153,16 @@ function buildRig(options={}){
  profile([[-24,8.4,6.1],[-20,8.6,6.5],[-14,10,7.8],[-6,13,9],[0,14.7,9.5],[6,16,8],[9,14,6],[12,5,4],[15,4,4]])
  if(o.wings)for(const side of [-1,1])makeWing(side,o.open/100,0)
  const skeleton=wingData.map(w=>[w.root,w.elbow,w.wrist,...w.rays.flat()].map(back))
- // Head with a short face-direction marker.
+ const pivot=[0,18,1]
+ const head=p=>back(add(pivot,rotate(sub(p,pivot),o.headYaw,o.headPitch,o.headRoll)))
+ const startHead=faces.length
+ transform=head
+ const horns=makeHorns(head)
  profile([[14.6,2,3,-2],[17,5.6,7,-1],[22,7.6,9],[28,8,9],[33,6,7],[36,3,4],[37,.1,.1]],pearl)
  ball([0,22,-9],1.1,gold,plum)
+ for(const side of [-1,1])rod([side*1.6,24,-8.9],[side*5.1,24,-7.05],.23,.17,plum,shade)
+ const endHead=faces.length
+ transform=back
  for(const side of [-1,1]){
   let a=[side*15,5,0],b=[side*23,-21,-2],c=[side*28,-44,-9]
   ball(a,4.6,suit,shade);rod(a,b,4.6,3.1,suit,shade);ball(b,3.1,suit,shade)
@@ -159,22 +188,25 @@ function buildRig(options={}){
  }
  // Fit using the same perspective projection for every surface.
  for(const triangles of [faces,skins])for(const tri of triangles)for(const vertex of tri)bounds.push(vertex[0])
- return {skeleton,legs,back}
+ return {skeleton,legs,back,head,horns,startHead,endHead}
 }
 function render(options,W=900,H=1080){
  const o={...defaults,...options}
- buildRig(o)
+ const rig=buildRig(o)
+ const center=o.close && !o.cropFromBody?rig.head([0,29,0]):[0,-6,0]
  const yaw=rad*o.az,pitch=rad*o.el,D=o.distance
- function cam([x,y,z]){
-  const a=x*co(yaw)-z*si(yaw),b=x*si(yaw)+z*co(yaw),c=y+6
+ function cam(point){
+  const [x,y,z]=sub(point,center)
+  const a=x*co(yaw)-z*si(yaw),b=x*si(yaw)+z*co(yaw),c=y
   const depth=b*co(pitch)+c*si(pitch)
   if(depth>=D-2)throw Error("相机过近，请增加距离")
   const q=D/(D-depth)
   return [a*q,(b*si(pitch)-c*co(pitch))*q,depth,q]
  }
- const raw=bounds.map(cam),xs=raw.map(x=>x[0]),ys=raw.map(x=>x[1])
+ const frame=o.close?faces.slice(rig.startHead,rig.endHead).flatMap(f=>f.map(v=>v[0])):bounds
+ const raw=frame.map(cam),xs=raw.map(x=>x[0]),ys=raw.map(x=>x[1])
  const l=Math.min(...xs),r=Math.max(...xs),u=Math.min(...ys),b=Math.max(...ys)
- const S=Math.min(.9*W/(r-l),.85*H/(b-u))
+ const S=Math.min(.83*W/(r-l),.79*H/(b-u))
  function project(p){
    const [x,y,z,q]=cam(p)
    return [W*.5+(x-(l+r)*.5)*S,H*.5+(y-(u+b)*.5)*S,z,q]
@@ -205,8 +237,9 @@ function render(options,W=900,H=1080){
    }
   }
  }
- fill(faces,depth,pix,false)
- fill(skins,surfaceZ,temp,true)
+ // Isolate the local detail from foreground limbs and membranes.
+ fill(o.close ? faces.slice(rig.startHead,rig.endHead) : faces,depth,pix,false)
+ if(!o.close)fill(skins,surfaceZ,temp,true)
  for(let i=W;i<W*H-W;i++){
   const k=i*4
   if(depth[i]>-1e5){
