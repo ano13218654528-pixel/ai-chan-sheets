@@ -215,6 +215,41 @@ class SceneTests(unittest.TestCase):
         self.assertIn("双翼高展", special)
         self.assertNotIn("放松轻收", special)
 
+    def test_wing_motion_presets(self):
+        for pose, level in (("收拢", 0), ("日常微收", 44), ("半展开", 70), ("完全展开", 100)):
+            for view in scene.VIEWS:
+                with self.subTest(pose=pose, view=view):
+                    result = plan("--view", view, "--wing-pose", pose)
+                    self.assertIn(f"{pose}（开合进度 {level}%）", result["prompt"])
+                    self.assertIn("各骨段保持原长", result["prompt"])
+                    self.assertIn("翼指间距与膜褶", "".join(result["review"]))
+                    self.assertEqual(result["prompt"].count("80%"), 1)
+        self.assertEqual(plan("--wing-pose", "日常"), plan("--wing-pose", "日常微收"))
+        self.assertIn("开合进度 44%", plan()["prompt"])
+
+    def test_wing_reference_is_additive(self):
+        index = json.loads((scene.ROOT / scene.BASE / "龙翼透视参考索引.json").read_text(encoding="utf-8"))
+        expected = (scene.DETAIL / "霜璃_龙翼开合对照.png").as_posix()
+        self.assertEqual(index["wing_motion"]["path"], expected)
+        for outfit, frame in itertools.product(("常服", "静谧态", "解放态", "冬装"), ("全身", "半身")):
+            with self.subTest(outfit=outfit, frame=frame):
+                result = plan("--outfit", outfit, "--frame", frame)
+                paths = [r["path"] for r in result["references"]]
+                self.assertEqual(paths.count(expected), 1)
+                self.assertEqual(paths.count(index["reference_image"]["path"]), 1)
+                self.assertIn("未传图", result["status"])
+
+    def test_wing_motion_framing_and_costume(self):
+        for pose in scene.WING_POSES:
+            with self.subTest(pose=pose):
+                for args in (("--wings", "画外"), ("--frame", "头像")):
+                    result = plan(*args, "--wing-pose", pose)
+                    self.assertNotIn("开合进度", result["prompt"])
+                    self.assertFalse(any("开合对照" in r["role"] for r in result["references"]))
+                special = plan("--outfit", "解放态", "--wing-pose", pose)["prompt"]
+                self.assertIn("双翼高展", special)
+                self.assertNotIn("开合进度 44%", special)
+
     def test_wing_sockets_follow_the_back(self):
         guide = "霜璃的小窝/霜璃_翼根位置修正参考.png"
         for view, outfit in itertools.product(scene.VIEWS, ("常服", "静谧态", "解放态")):

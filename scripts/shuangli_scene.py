@@ -170,6 +170,23 @@ def load_parts(root):
 
 
 BACK_VIEWS = ("背面", "斜后", "回眸")
+WING_POSES = ("自动", "日常", "激动", "收拢", "日常微收", "半展开", "完全展开")
+
+
+def wing_motion(args, motion):
+    """开合进度独立于骨长和镜头透视。保留原有日常、激动参数。"""
+    if args.outfit == "解放态":
+        return "按解放态三视图保持高展，翼指扇开，翼膜展开。"
+    pose = args.wing_pose
+    if pose == "激动":
+        return "激动时双翼比平时多展开一些，仍留有余量。"
+    if pose in ("日常", "自动"):
+        pose = "日常微收"
+    level = motion["presets"][pose]
+    line = f"{pose}（开合进度 {level}%），" + motion["shape"][pose]
+    if args.wing_pose == "自动":
+        return "遵循指定动作。未指定时采用" + line + "激动时比平时多展开一些。"
+    return line
 
 
 def pose_guidance(frame):
@@ -248,14 +265,14 @@ def build(args, root=ROOT):
         if args.view in BACK_VIEWS:
             lines.append("按翼根位置修正图的实心点定位，不重复内收。背部有衣料覆盖时，两个开口分别对准同侧翼根，中间保留连续布面。肩甲、披风和背饰避开翼根。")
             checks.append("逐侧核对覆鳞翼根与开口，注意远侧透视缩短。沿用修正位置，不重复内收。")
-        if args.outfit != "解放态":
-            if args.wing_pose == "激动":
-                lines.append("激动时双翼比平时多展开一些，仍留有余量。")
-            elif args.wing_pose == "日常":
-                lines.append("日常双翼放松，稍向后轻收。")
-            else:
-                lines.append("未指定动作时，日常双翼放松轻收，情绪激动时比平时多展开一些。")
-        checks.append("双翼比例与动作：同姿态核对新版尺寸，日常轻收，激动时舒展，避免逐帧缩小。")
+        motion = index["wing_motion"]
+        ref("龙翼开合对照（只看动作与膜褶）", motion["path"])
+        lines.append("每翼从翼根经翼肘接到翼腕，长翼指从腕端扇开。各骨段保持原长，"
+                     "只转动关节，收翼时翼指靠拢、膜在骨间起褶，展开时褶皱渐浅。"
+                     "开合进度只表示动作，图中不写数字、不画结构标记。")
+        lines.append(wing_motion(args, motion))
+        checks.append("双翼比例与动作：核对各自翼根和各段骨长是否稳定，翼指间距与膜褶是否符合当次动作。"
+                      "区分开合、透视缩短和实际尺寸，避免逐帧缩小。")
         if args.view not in ("正面", "背面"):
             lines.append("依肩膀远近确定两翼，近翼随近肩舒展，投影较宽，翼骨和翼膜更清晰。"
                          "远翼随远肩后转，骨膜一起明显缩短，部分被躯干遮挡，从远肩后探出，"
@@ -417,7 +434,7 @@ def parse(argv=None):
     expr.add_argument("--custom-expression", help="用户指定的表情，替代 B 组")
     for opt in ("--wings", "--tail"):
         p.add_argument(opt, choices=["自动", "入画", "画外"], default="自动")
-    p.add_argument("--wing-pose", choices=("自动", "日常", "激动"), default="自动",
+    p.add_argument("--wing-pose", choices=WING_POSES, default="自动",
                    help="指定双翼开合，默认依场景处理。画外不生效，解放态保留高展。")
     p.add_argument("--keep-pin", action="store_true", help="换装时仍佩戴竖晶藏星版屿星璃结。常服默认佩戴。")
     p.add_argument("--outfit", default="常服", help="常服、静谧态、解放态或明确指定的换装")
