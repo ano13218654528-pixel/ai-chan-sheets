@@ -87,7 +87,7 @@ class SceneTests(unittest.TestCase):
                 ("全身", "半身", "头像"), ("常服", "静谧态", "解放态", "冬装"), ("自动", "统一", "自定")):
             with self.subTest(frame=frame, outfit=outfit, style=style):
                 result = plan("--frame", frame, "--outfit", outfit, "--technique", style)
-                private = [r["path"] for r in result["references"] if r["path"].startswith("霜璃的小窝/")]
+                private = [r["path"] for r in result["references"] if r["path"].startswith("霜璃的小窝/") or "画风" in r["role"]]
                 expected = [guide] if frame == "全身" else []
                 if style != "自定":
                     expected.extend(p.as_posix() for p in scene.STYLE_SAMPLES)
@@ -108,8 +108,8 @@ class SceneTests(unittest.TestCase):
                 self.assertIn(scene.TECHNIQUES["统一"], result["prompt"])
                 self.assertIn("场景光影：烛光", result["prompt"])
 
-    def test_both_style_references_are_required_but_not_marked_sent(self):
-        samples = ["霜璃的小窝/霜璃_画风01_海边轻嘘.webp", "霜璃的小窝/霜璃_画风02_窗边轻嘘.webp"]
+    def test_three_style_references_are_required_but_not_marked_sent(self):
+        samples = ["1000013870.webp", "1000013869.webp", "1000013701.webp"]
         for outfit in ("常服", "静谧态", "解放态", "冬装", "晚礼服", "春装"):
             with self.subTest(outfit=outfit):
                 result = plan("--outfit", outfit, "--scene", "早安")
@@ -118,18 +118,49 @@ class SceneTests(unittest.TestCase):
                 self.assertIn("未传图", result["status"])
                 self.assertIn("场景光影：清晨", result["prompt"])
 
-    def test_one_local_sample_does_not_replace_the_pair(self):
+    def test_one_local_sample_does_not_replace_the_three(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             shutil.copytree(scene.ROOT / scene.BASE / "提示词", root / scene.BASE / "提示词")
             first = root / scene.STYLE_SAMPLES[0]
-            first.parent.mkdir(parents=True)
+            first.parent.mkdir(parents=True, exist_ok=True)
             first.touch()
             result = plan("--frame", "头像", "--light", "烛光", root=root)
             styles = [r for r in result["references"] if "画风" in r["role"]]
-            self.assertEqual([r["local_file"] for r in styles], [True, False])
+            self.assertEqual([r["local_file"] for r in styles], [True, False, False])
             self.assertIn("未传图", result["status"])
             self.assertIn("场景光影：烛光", result["prompt"])
+
+    def test_legacy_style_is_explicit_and_separate(self):
+        result = plan("--technique", "旧双图", "--light", "暖灯")
+        self.assertEqual([r["path"] for r in result["references"] if "画风" in r["role"]],
+                         ["霜璃的小窝/霜璃_画风01_海边轻嘘.webp", "霜璃的小窝/霜璃_画风02_窗边轻嘘.webp"])
+        self.assertIn("场景光影：暖灯", result["prompt"])
+        self.assertNotIn(scene.TECHNIQUES["统一"], result["prompt"])
+
+    def test_upload_alias_is_used_once_and_library_name_wins(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            shutil.copytree(scene.ROOT / scene.BASE / "提示词", root / scene.BASE / "提示词")
+            (root / "upload").mkdir()
+            for sample in scene.STYLE_SAMPLES:
+                (root / "upload" / sample.with_suffix(".jpg")).touch()
+            (root / scene.STYLE_SAMPLES[0]).touch()
+            result = plan("--frame", "头像", root=root)
+            styles = [r for r in result["references"] if "画风" in r["role"]]
+            self.assertEqual([r["path"] for r in styles],
+                             ["1000013870.webp", "upload/1000013869.jpg", "upload/1000013701.jpg"])
+            self.assertTrue(all(r["local_file"] for r in styles))
+            self.assertIn("未传图", result["status"])
+
+    def test_three_sample_style_follows_lighting(self):
+        for lighting in ("室内暖灯", "阴天漫射光", "晴天海面反光"):
+            result = plan("--light", lighting, "--story-time", "夜间")
+            self.assertIn("场景光影：" + lighting, result["prompt"])
+            self.assertIn("三图只取画风与光影", result["prompt"])
+            self.assertNotIn("海边图和窗边图", result["prompt"])
+            self.assertNotIn("场景光影：夜间", result["prompt"])
+            self.assertEqual(len(scene.STYLE_ROLES), len(scene.STYLE_SAMPLES))
 
     def test_single_style_and_explicit_overrides(self):
         for outfit, frame in itertools.product(("常服", "静谧态", "解放态", "雨衣"), ("全身", "半身", "头像")):
@@ -144,8 +175,9 @@ class SceneTests(unittest.TestCase):
                     self.assertEqual([s for s in lines if s.startswith("绘画技法：")], ["绘画技法：" + method])
                     self.assertEqual("场景光影：夜间" in result["prompt"], choice != "第一种")
                     self.assertIn("不继承设计图画风", result["prompt"])
-                    if choice in ("自动", "统一"):
-                        for sample in reversed(scene.STYLE_SAMPLES):
+                    if choice in ("自动", "统一", "旧双图"):
+                        samples = scene.LEGACY_STYLE_SAMPLES if choice == "旧双图" else scene.STYLE_SAMPLES
+                        for sample in reversed(samples):
                             self.assertEqual(result["references"].pop()["path"], sample.as_posix())
                         self.assertIn("光影符合现场", result["review"].pop())
                     result["prompt"] = "\n".join(s for s in lines if not s.startswith(("绘画技法：", "场景光影：")))

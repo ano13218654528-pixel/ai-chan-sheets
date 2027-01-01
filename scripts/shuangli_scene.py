@@ -52,12 +52,27 @@ for i, face in enumerate(FACES, 1):
 
 PROPORTION_SAMPLE = Path("霜璃的小窝/霜璃_七点五头身无标注参考.png")
 FORM_SHEET = DETAIL / "霜璃_体形三视图_腰胯与腿部参考.png"
+# 文件库根目录中的私有参考，仓库只记录文件名和用途。
 STYLE_SAMPLES = (
+    Path("1000013870.webp"),
+    Path("1000013869.webp"),
+    Path("1000013701.webp"),
+)
+STYLE_ROLES = ("逆光与局部补光", "明亮环境的体积与投影", "自然光下的冷暖反射")
+LEGACY_STYLE_SAMPLES = (
     Path("霜璃的小窝/霜璃_画风01_海边轻嘘.webp"),
     Path("霜璃的小窝/霜璃_画风02_窗边轻嘘.webp"),
 )
 TECHNIQUES = {
     "统一": (
+        "三图只取画风与光影，不继承样图的人物设计、体形、角翼尾、衣饰、姿势、构图或背景。"
+        "细线随受光减淡，交叠处压深，转折处收尖。先分亮面、半调和暗面，再沿曲面柔化过渡，"
+        "投影边缘有虚有实，暗部保留微弱反光。发束先分体积再挑细丝，眼睑清晰，睫尾收尖，"
+        "虹膜高光小而集中，肤色薄叠，明暗交界透暖，保留自然成熟感。"
+        "依现场决定主光方向、色温和软硬，局部补光只落在受光处，反光色随环境与材质变化，"
+        "不固定冷光、逆光或紫色高光。"
+    ),
+    "旧双图": (
         "取海边图和窗边图共有的一套画法，不沿用样图的动作、构图、服饰、耳位、背景或光源。"
         "灰紫细线迎光减淡，叠压处收边清楚。眼睛可见时上睫清晰、眼尾收细，淡紫虹膜上深下透。"
         "银发先分宽束，再在外缘挑出细丝。脸与四肢统一轻透叠色，暖色薄铺，明暗沿曲面柔和过渡。"
@@ -385,13 +400,22 @@ def build(args, root=ROOT):
     if method:
         lines.append("绘画技法：" + method)
     if method == TECHNIQUES["统一"]:
-        for number, sample in enumerate(STYLE_SAMPLES, 1):
-            ref(f"统一画风参考 {number}（小窝，两图均须查看并传入）", sample)
-        checks.append("逐张核对两图的查看与传入状态。脸与四肢用线和叠色一致，光影符合现场，"
-                      "明暗转折柔和，叠压边缘清楚，不套用样图动作、服饰、背景或分格。"
-                      "直接对照海边与窗边原图检查眼尾、发束、肤色叠层和衣褶。"
+        for number, (sample, role) in enumerate(zip(STYLE_SAMPLES, STYLE_ROLES), 1):
+            # 同一上传在对话附件中保留 .jpg 文件名，在文件库中以 .webp 保存。
+            attachment = Path("upload") / sample.with_suffix(".jpg")
+            if not (root / sample).is_file() and (root / attachment).is_file():
+                sample = attachment
+            ref(f"统一画风参考 {number}（{role}，三图均须查看并传入）", sample)
+        checks.append("逐张核对三图的查看与传入状态。只取画风与光影，核对线条轻重、明暗层次与自然成熟感。"
+                      "光影符合现场，检查局部补光、投影与材质反光，不沿用样图造型、姿势或构图。"
                       "全身试稿和上次成图不作为新增或替代的画风参考。")
-    if method in (TECHNIQUES["统一"], TECHNIQUES["第二种"]):
+    elif method == TECHNIQUES["旧双图"]:
+        for number, sample in enumerate(LEGACY_STYLE_SAMPLES, 1):
+            ref(f"旧双图画风参考 {number}（小窝，两图均须查看并传入）", sample)
+        checks.append("逐张核对旧双图的查看与传入状态。光影符合现场，"
+                      "对照海边与窗边原图检查眼尾、发束、肤色叠层和衣褶。"
+                      "全身试稿和上次成图不作为新增或替代的画风参考。")
+    if method in (TECHNIQUES["统一"], TECHNIQUES["旧双图"], TECHNIQUES["第二种"]):
         lines.append("场景光影：" + scene_light(args))
     if args.scene:
         lines.append("场景与动作：" + args.scene)
@@ -439,9 +463,9 @@ def parse(argv=None):
     p.add_argument("--keep-pin", action="store_true", help="换装时仍佩戴竖晶藏星版屿星璃结。常服默认佩戴。")
     p.add_argument("--outfit", default="常服", help="常服、静谧态、解放态或明确指定的换装")
     p.add_argument("--technique", choices=("自动", *TECHNIQUES, "自定"), default="自动",
-                   help="自动和统一均以海边、窗边两图共同定画法。第一种和第二种仅供明确指定旧画法，自定时另填画法。")
-    p.add_argument("--story-time", default="", help="统一或旧第二种画法的剧情时间，如清晨、黄昏或 17:30")
-    p.add_argument("--light", default="", help="统一或旧第二种画法单次指定的光影，覆盖时段建议")
+                   help="自动和统一均用三图，只取画风与光影。旧双图沿用海边和窗边。第一种和第二种仅供明确指定旧画法，自定时另填画法。")
+    p.add_argument("--story-time", default="", help="统一、旧双图或第二种画法的剧情时间，如清晨、黄昏或 17:30")
+    p.add_argument("--light", default="", help="统一、旧双图或第二种画法单次指定的光影，覆盖时段建议")
     p.add_argument("--scene", default="", help="仅填写环境与动作，视角、取景与表情使用独立参数")
     return p.parse_args(argv)
 
