@@ -22,7 +22,7 @@ pip install Pillow
 
 | 文件 | 作用 | 依赖 |
 |---|---|---|
-| [`shuangli_scene.py`](shuangli_scene.py) | 按画面组合现用条目，输出一张图的提示词、参考路径与检查项。见[联动规范和示例](../docs/霜璃22项提示词联动生图规范.md) | Python 3.11+ 标准库 |
+| [`shuangli_scene.py`](shuangli_scene.py) 和 [`shuangli_boards.py`](shuangli_boards.py) | 默认预检、按场景制作本地参考板与验收清单。[联动规范和示例](../docs/霜璃22项提示词联动生图规范.md) | Python 3.11+、ImageMagick 6/7、结构图需 Node.js 18+ |
 | `make_prompts.py` | 提示词模板。按角色改写后生成 `制作清单.json` 与 22 条 `提示词/*.json` | 只要 Python |
 | `compose_landscape.py` | 拼横版设定板，原生像素 1:1 粘贴，带逐字节自检 | Pillow |
 | `verify_board.py` | 独立核验成品板，从磁盘重算，不采信拼板脚本的自述 | Pillow |
