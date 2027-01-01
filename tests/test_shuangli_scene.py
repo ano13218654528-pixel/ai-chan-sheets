@@ -10,7 +10,7 @@ from scripts import shuangli_scene as scene
 
 
 def plan(*args, root=scene.ROOT):
-    return scene.build(scene.parse(args), root=root)
+    return scene.build(scene.parse(['--debug-plan', *args]), root=root)
 
 
 class SceneTests(unittest.TestCase):
@@ -180,7 +180,7 @@ class SceneTests(unittest.TestCase):
                         for sample in reversed(samples):
                             self.assertEqual(result["references"].pop()["path"], sample.as_posix())
                         self.assertIn("光影符合现场", result["review"].pop())
-                    result["prompt"] = "\n".join(s for s in lines if not s.startswith(("绘画技法：", "场景光影：")))
+                    result["prompt"] = "\n".join(s for s in lines if not s.startswith(("绘画技法：", "场景光影：", "默认三张画风原图独立传入")))
                     self.assertEqual(result, custom)
 
     def test_lighting_for_automatic_and_explicit_second_technique(self):
@@ -386,8 +386,11 @@ class SceneTests(unittest.TestCase):
         self.assertFalse(any(x.startswith("B") for x in plan("--view", "背面")["selected"]))
         head = plan("--frame", "头像", "--expression", "闭眼轻笑")
         self.assertEqual(set(head["selected"]), {"A01", "B06", "C01", "D03", "D06", "D07"})
-        self.assertEqual([ref["path"] for ref in head["references"]],
-                         [p.as_posix() for p in (scene.BODY_SHEET, scene.DAILY_SHEET, scene.DAILY_PIN, *scene.STYLE_SAMPLES)])
+        refs = head["references"]
+        self.assertEqual([Path(r["path"]).stem for r in refs[2:4]], ["1000013893", "1000013885"])
+        self.assertEqual([ref["path"] for ref in refs[:2] + refs[4:]],
+                         [p.as_posix() for p in (scene.BODY_SHEET, scene.DETAIL / "霜璃_尖耳三视角参考.png",
+                                                scene.DAILY_SHEET, scene.DAILY_PIN, *scene.STYLE_SAMPLES)])
         self.assertNotIn("D04", head["detail_options"])
         self.assertIn("D05", plan("--frame", "半身", "--tail", "入画")["selected"])
         self.assertNotIn("D04", plan("--wings", "画外")["selected"])
