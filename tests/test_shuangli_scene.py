@@ -14,6 +14,45 @@ def plan(*args, root=scene.ROOT):
 
 
 class SceneTests(unittest.TestCase):
+    def test_form_sheet_is_scoped_to_visible_body(self):
+        sheet = "设定图/02_GPT娘_白龙娘/霜璃人设细节/霜璃_体形三视图_腰胯与腿部参考.png"
+        for outfit, frame in itertools.product(("常服", "静谧态", "解放态", "冬装"), ("全身", "半身", "头像")):
+            with self.subTest(outfit=outfit, frame=frame):
+                result = plan("--frame", frame, "--outfit", outfit, "--technique", "自定")
+                refs = [r for r in result["references"] if r["path"] == sheet]
+                self.assertEqual(len(refs), int(frame != "头像"))
+                self.assertEqual("体形三视图只取霜璃" in result["prompt"], frame != "头像")
+                self.assertEqual("对照体形三视图" in "".join(result["review"]), frame != "头像")
+                if frame == "半身":
+                    self.assertIn("仅腰胯或屈腿入画时", refs[0]["role"])
+
+    def test_pose_all_outfits_and_views(self):
+        for outfit, view in itertools.product(("常服", "静谧态", "解放态", "女仆裙", "练功裤"), scene.VIEWS):
+            with self.subTest(outfit=outfit, view=view):
+                result = plan("--outfit", outfit, "--view", view)
+                for phrase in ("腰腹连续衔接", "自然圆润的髋部", "向膝部渐收", "小腿匀称", "透视缩短", "随重力垂落"):
+                    self.assertIn(phrase, result["prompt"])
+                self.assertIn("同侧髋关节", "".join(result["review"]))
+                self.assertNotIn("角色右髋高", result["prompt"])
+                self.assertEqual("银链在衣装上的挂点" in result["prompt"], outfit == "常服")
+
+    def test_pose_respects_crop(self):
+        half = plan("--frame", "半身")
+        self.assertIn("保持半身裁切", half["prompt"])
+        self.assertNotIn("7.5 头身", half["prompt"])
+        head = plan("--frame", "头像")
+        self.assertNotIn("腰腹连续衔接", head["prompt"])
+        self.assertNotIn("同侧髋关节", "".join(head["review"]))
+
+    def test_pose_keeps_scene_specific_support(self):
+        actions = ("左脚支撑，右膝迎向低机位", "右脚支撑，左膝迎向低机位",
+                   "坐在窗台，骨盆由座面承托", "空中转身，双脚离地")
+        for action in actions:
+            with self.subTest(action=action):
+                prompt = plan("--scene", action, "--outfit", "短外套配长裤")["prompt"]
+                self.assertIn(action, prompt)
+                self.assertNotRegex(prompt.replace(action, ""), "左脚支撑|右脚支撑|抬膝|座面|双脚离地|裙摆被")
+
     def test_released_frost_reference(self):
         sheet = "设定图/02_GPT娘_白龙娘/霜璃_群星礼装_Astra星穹加冕_解放态三视图_萃霜版.png"
         for frame in ("全身", "半身", "头像"):

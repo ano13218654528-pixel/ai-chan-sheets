@@ -51,6 +51,7 @@ for i, face in enumerate(FACES, 1):
 
 
 PROPORTION_SAMPLE = Path("霜璃的小窝/霜璃_七点五头身无标注参考.png")
+FORM_SHEET = DETAIL / "霜璃_体形三视图_腰胯与腿部参考.png"
 STYLE_SAMPLES = (
     Path("霜璃的小窝/霜璃_画风01_海边轻嘘.webp"),
     Path("霜璃的小窝/霜璃_画风02_窗边轻嘘.webp"),
@@ -171,6 +172,20 @@ def load_parts(root):
 BACK_VIEWS = ("背面", "斜后", "回眸")
 
 
+def pose_guidance(frame):
+    """只约束霜璃已入画的部分，具体动作与承重侧由场景决定。"""
+    if frame == "头像":
+        return [], []
+    lines = ["霜璃身形纤细修长，肩线随胸廓，骨盆随动作和支撑自然转动，腰腹连续衔接两者。"]
+    checks = ["检查胸廓到骨盆的转向与承重，腰部不突然折转，衣饰斜线不决定髋部高低。"]
+    scope = "保持半身裁切，腰胯或屈腿入画时才表现下列细节。" if frame == "半身" else ""
+    lines.append(scope + "纤腰平滑过渡到自然圆润的髋部，大腿上段和中段饱满有力，向膝部渐收，小腿匀称。"
+                 "按同一机位处理左右髋、膝、踝的远近、遮挡和透视缩短。衣料随关节受力起褶，余布随重力垂落。")
+    checks.append("只查可见部分。两腿分别追溯至同侧髋关节，核对腿部厚度、近远缩短、衣褶受力与遮挡。"
+                  "区分透视和体形，遮挡处无法判断就注明，保持原取景。")
+    return lines, checks
+
+
 def build(args, root=ROOT):
     parts, sources = load_parts(root)
     view, angle = VIEWS[args.view]
@@ -210,6 +225,14 @@ def build(args, root=ROOT):
         checks.append("霜璃直立一头长约 22.4 厘米。核对身体比例时考虑鞋跟、关节弯曲和透视，"
                       "避免单独拉长小腿或压缩头部。用带刻度的比例基准图复核，"
                       "遮挡或透视使头顶、下巴或足底难定位时注明估计范围或无法测量。")
+    if not portrait:
+        scope = "全身" if full else "仅腰胯或屈腿入画时"
+        ref(f"霜璃体形（{scope}，只看腰胯与腿部）", FORM_SHEET)
+        lines.append("体形三视图只取霜璃的腰胯过渡和腿部体积，发型、服装、翼尾、饰品、姿势与画风按本场设定。")
+        checks.append("对照体形三视图检查霜璃可见的腰胯与腿部。不要带入训练服、盘发或隐藏翼尾的处理。")
+    pose, review = pose_guidance(args.frame)
+    lines.extend(pose)
+    checks.extend(review)
     checks.append("逐人核对入画的四肢。沿关节追到手脚，每手五指，遮挡处不补出额外指尖。")
     if wings:
         index = json.loads((root / BASE / "龙翼透视参考索引.json").read_text(encoding="utf-8"))
@@ -292,7 +315,7 @@ def build(args, root=ROOT):
             checks.append("每臂一环、一个连续袖口。前臂从短侧伸出，绣花长后缘属于同一只袖。"
                           "核对有无多开的三角口、双层袖筒或独立长披。")
             lines.append("保留细银手镯。腰部可见时，两枚腰花呈" + use("D01") + "，其间悬" + use("D02") +
-                         "，角色右髋高、左髋低，菱晶和银色流苏错落垂下。")
+                         "。银链在衣装上的挂点为本人右侧高、左侧低，菱晶和银色流苏错落垂下。")
         if full:
             lines.append(parts["skirt"] + "。保留开衩侧的银色腿环和踝链。" + use("C04") + "。")
             checks.append("双层裙摆的外层斜裁绣花，内层波浪拖尾。开衩始终在本人右腿侧，背面不补画正面装饰。")
