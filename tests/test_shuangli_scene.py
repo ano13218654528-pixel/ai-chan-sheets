@@ -506,3 +506,56 @@ class SceneTests(unittest.TestCase):
             b05.unlink()
             with self.assertRaisesRegex(ValueError, "B05"):
                 plan(root=root)
+
+
+class PoseRigTests(unittest.TestCase):
+    def test_rig_scope(self):
+        self.assertNotIn("rig", plan("--frame", "头像"))
+        self.assertFalse(plan("--wings", "画外")["rig"]["wings"])
+        self.assertEqual(plan("--wing-pose", "收拢")["rig"]["open"], 0)
+        self.assertEqual(plan("--outfit", "解放态")["rig"]["open"], 100)
+        self.assertEqual(plan("--scene", "低机位抬右膝")["rig"]["right"], 80)
+        self.assertEqual(plan("--scene", "仰拍抬左膝")["rig"]["el"], -30)
+
+    def test_explicit_angles_take_priority(self):
+        q = plan("--scene", "仰拍抬左膝", "--legs", "45", "30", "0", "0",
+                 "--camera", "160", "12", "240", "--torso", "15", "8", "-6")
+        r = q["rig"]
+        self.assertEqual([r[k] for k in ("right", "left", "el", "roll")], [45, 0, 12, -6])
+        with self.assertRaises(ValueError):
+            plan("--camera", "0", "0", "nan")
+
+    @unittest.skipUnless(shutil.which("node"), "需要 Node.js")
+    def test_wings_follow_chest_and_leg_lengths_hold(self):
+        import subprocess
+        subprocess.run(["node", "-e", """
+const {buildRig}=require('./scripts/shuangli_rig.js')
+const dist=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]))
+const close=(a,b)=>{if(Math.abs(a-b)>1e-8)throw Error([a,b])}
+const base=buildRig()
+for(const open of [0,44,70,100]){
+ const neutral=buildRig({open})
+ const moved=buildRig({open,twist:35,lean:-12,roll:15,right:88,bendR:65})
+ for(let i=0;i<2;i++){
+  const w=moved.skeleton[i]
+  neutral.skeleton[i].forEach(([x,y,z],j)=>close(dist(w[j],moved.back([x,y-39,z])),0))
+  close(dist(w[0],w[1]),10.6)
+  close(dist(w[1],w[2]),20.8)
+  const [h,k,a]=moved.legs[i]
+  close(dist(h,k),44);close(dist(k,a),42)
+  close(dist(h,base.legs[i][0]),0)
+ }
+ close(dist(...moved.skeleton.map(w=>w[0])),11.6)
+}
+"""], cwd=scene.ROOT, check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "需要 Node.js")
+    def test_render_is_real_and_does_not_overwrite(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "pose.png"
+            result = plan("--rig-out", str(target), "--scene", "仰视抬右膝")
+            self.assertTrue(target.read_bytes().startswith(b"\x89PNG"))
+            self.assertTrue(result["references"][-1]["local_file"])
+            self.assertIn("未传图", result["status"])
+            with self.assertRaises(FileExistsError):
+                plan("--rig-out", str(target))

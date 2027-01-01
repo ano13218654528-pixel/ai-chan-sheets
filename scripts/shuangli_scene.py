@@ -1,4 +1,4 @@
-"""为霜璃场景插画组合现用提示词。只出草稿、参考图清单和检查项。"""
+"""为霜璃场景插画组合现用提示词。可输出姿态结构图、草稿、参考图清单和检查项。"""
 import argparse
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -215,7 +215,70 @@ def pose_guidance(frame):
                  "按同一机位处理左右髋、膝、踝的远近、遮挡和透视缩短。衣料随关节受力起褶，余布随重力垂落。")
     checks.append("只查可见部分。两腿分别追溯至同侧髋关节，核对腿部厚度、近远缩短、衣褶受力与遮挡。"
                   "区分透视和体形，遮挡处无法判断就注明，保持原取景。")
+    lines.append(scope + "按体形三视图在股骨局部确定腿根、中段和膝部截面，髋膝屈伸只改变朝向和局部挤压。"
+                 "躯干和四肢共用一次镜头投影，不把透视放大再叠加到大腿粗细上。")
     return lines, checks
+
+
+# 相机方位沿用龙翼演示器，0 度在背后，180 度在正前方。
+AZIMUTH = {"正面": 180, "斜前": 150, "左侧": -90, "右侧": 90, "侧身": 90,
+           "背面": 0, "斜后": 35, "回眸": 35}
+
+
+def rig_options(args, wings):
+    """显式角度优先，未给出动作时只提供中立校准姿势。"""
+    scene = args.scene
+    low = bool(re.search("低机位|仰视|仰拍", scene))
+    opt = dict(twist=0, lean=0, roll=0, right=0, left=0, bendR=0, bendL=0,
+               az=AZIMUTH[args.view], el=-30 if low else 25 if re.search("俯视|俯拍", scene) else 0,
+               distance=220 if low else 260, wings=wings)
+    for side, hip, knee in (("右", "right", "bendR"), ("左", "left", "bendL")):
+        if re.search(f"抬起?{side}(膝|腿)|{side}(膝|腿)抬起", scene):
+            opt[hip], opt[knee] = 80, 65
+    for names, values, limits in [
+        (("twist", "lean", "roll"), args.torso, (90, 60, 45)),
+        (("right", "bendR", "left", "bendL"), args.legs, (125, 150, 125, 150)),
+        (("az", "el", "distance"), args.camera, (360, 85, 2000)),
+    ]:
+        if values is None:
+            continue
+        for name, value, limit in zip(names, values, limits):
+            minimum = 150 if name == "distance" else (0 if name.startswith("bend") else -limit)
+            if name in ("right", "left"):
+                minimum = -40
+            if not minimum <= value <= limit:
+                raise ValueError(f"{name} 超出范围 [{minimum}, {limit}]")
+            opt[name] = value
+    return opt
+
+
+def write_reference(path, options):
+    """用 Node 生成 RGBA，以标准库封装 PNG。拒绝覆盖已有文件。"""
+    import struct
+    import subprocess
+    import zlib
+
+    if path.suffix.lower() != ".png":
+        raise ValueError("结构参考图须用 .png")
+    width, height = 900, 1080
+    runner = Path(__file__).with_name("shuangli_rig.js")
+    try:
+        raw = subprocess.run(["node", str(runner), json.dumps(options)], capture_output=True,
+                             check=True, timeout=30).stdout
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise ValueError("结构渲染未完成，请核对 Node.js 18+、脚本和镜头距离") from exc
+    stride = width * 4
+    if len(raw) != height * stride or not any(raw[3::4]):
+        raise ValueError("结构图像素不完整")
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    rows = b"".join(b"\x00" + raw[i:i+stride] for i in range(0, len(raw), stride))
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    with path.open("xb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
 def build(args, root=ROOT):
@@ -286,6 +349,9 @@ def build(args, root=ROOT):
                      "只转动关节，收翼时翼指靠拢、膜在骨间起褶，展开时褶皱渐浅。"
                      "开合进度只表示动作，图中不写数字、不画结构标记。")
         lines.append(wing_motion(args, motion))
+        lines.append("在上背局部坐标中开合双翼，翼根、翼肘、翼腕、翼指与翼膜共同继承胸廓的扭转、俯仰与侧倾。"
+                     "同机位一次投影，不向镜头单独摆正双翼。")
+        checks.append("沿背部朝向核对整条翼架的透视与遮挡，不以两翼腕在画面上等高为准。")
         checks.append("双翼比例与动作：核对各自翼根和各段骨长是否稳定，翼指间距与膜褶是否符合当次动作。"
                       "区分开合、透视缩短和实际尺寸，避免逐帧缩小。")
         if args.view not in ("正面", "背面"):
@@ -440,7 +506,22 @@ def build(args, root=ROOT):
         extra["翼根位置与背部开口（小窝）"] = index["wing_root_guide"]["path"]
     if any(key.startswith("B") for key in selected):
         extra["B"] = (SHEET / "横版完整设定图_02_表情_原图.png").as_posix()
+    if portrait and any((args.rig_out, args.torso, args.legs, args.camera)):
+        raise ValueError("头像不生成全身结构参考")
+    if not portrait:
+        options = rig_options(args, wings)
+        if wings:
+            presets = motion["presets"]
+            options["open"] = (100 if args.outfit == "解放态" else
+                               presets["半展开"] if args.wing_pose == "激动" else
+                               presets.get(args.wing_pose, presets["日常微收"]))
+        if args.rig_out:
+            write_reference(args.rig_out, options)
+            ref("同机位结构草模，仅核上背、翼架与腿部透视，忽略手臂姿态和配色", args.rig_out.resolve())
+            lines.append("以附加的结构草模核对可见部位，保留指定取景和动作，不照搬草模外观。")
+            checks.append("核实草模与当次动作和视角一致后查看并传入，未匹配须调整。")
     return {
+        **({"rig": options} if not portrait else {}),
         "selected": dict(sorted(selected.items())), "prompt": "\n".join(lines),
         "references": references,
         "detail_options": extra,
@@ -467,6 +548,10 @@ def parse(argv=None):
     p.add_argument("--story-time", default="", help="统一、旧双图或第二种画法的剧情时间，如清晨、黄昏或 17:30")
     p.add_argument("--light", default="", help="统一、旧双图或第二种画法单次指定的光影，覆盖时段建议")
     p.add_argument("--scene", default="", help="仅填写环境与动作，视角、取景与表情使用独立参数")
+    p.add_argument("--rig-out", type=Path, help="输出姿态参考 PNG，需 Node.js 18+")
+    p.add_argument("--torso", type=float, nargs=3, metavar=("扭转", "后仰", "侧倾"))
+    p.add_argument("--legs", type=float, nargs=4, metavar=("右髋", "右膝", "左髋", "左膝"))
+    p.add_argument("--camera", type=float, nargs=3, metavar=("方位", "仰角", "距离"))
     return p.parse_args(argv)
 
 
