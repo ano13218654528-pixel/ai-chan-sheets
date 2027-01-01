@@ -59,11 +59,11 @@ def inspect_sources(root, refs):
 def make_board(root, refs, output):
     """优先展示两张脸的局部，另保留每张完整原图。记录每个格子的范围。"""
     faces = [r for r in refs if r["role"].startswith("面部身份：")]
-    cols = 2 if len(refs) <= 6 else 3
-    width = 3000
+    cols = 1 if len(refs) == 1 and not faces else (2 if len(refs) <= 6 else 3)
+    width = 920 if cols == 1 else 3000
     top = 1120 if faces else 0
     rows = math.ceil(len(refs) / cols)
-    row_h = min(980, (4800 - top) // rows)
+    row_h = 1100 if cols == 1 else min(980, (4800 - top) // rows)
     height = top + rows * row_h
     cmd = ["-size", f"{width}x{height}", "xc:white"]
     cells = []
