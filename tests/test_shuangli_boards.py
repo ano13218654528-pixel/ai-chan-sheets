@@ -77,13 +77,20 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(data["input_slots"], result["input_slots"])
         self.assertIn("未验收", result["status"])
 
-    def test_portrait_has_no_structure_board_or_ring_by_default(self):
+        self.assertEqual(sum("龙角近景" in c["role"] for c in cells),1)
+        self.assertTrue((Path(result["output_dir"]) / "horns.png").is_file())
+
+    @unittest.skipUnless(shutil.which("node"), "需要 Node.js")
+    def test_portrait_has_horns_but_no_body_or_ring_by_default(self):
         self.args.remove("--upper-only")
         result = self.run_plan("--frame", "头像")
-        self.assertEqual(list(result["boards"]), ["identity"])
-        self.assertEqual(len(result["input_slots"]), 4)
+        self.assertEqual(list(result["boards"]), ["identity","structure"])
+        self.assertEqual(len(result["input_slots"]), 5)
         self.assertNotIn("婚戒", result["prompt"])
-        self.assertNotIn("rig", result)
+        self.assertTrue(result["rig"]["close"])
+        cells = result["boards"]["structure"]["cells"]
+        self.assertEqual(len(cells), 1)
+        self.assertIn("龙角近景", cells[0]["role"])
 
     def test_debug_and_preflight_are_exclusive(self):
         with self.assertRaisesRegex(ValueError, "调试模式"):
