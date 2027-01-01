@@ -533,8 +533,53 @@ class SceneTests(unittest.TestCase):
 
 
 class PoseRigTests(unittest.TestCase):
+    def test_head_controls(self):
+        p = plan("--frame", "头像", "--head", "-35", "10", "-14")
+        self.assertEqual([p["rig"][k] for k in ("headYaw", "headPitch", "headRoll")], [-35,10,-14])
+        self.assertIn("角尖自然高低差", p["prompt"])
+        self.assertTrue(plan("--frame","半身","--upper-only","--wings","画外")["rig"]["close"])
+        self.assertFalse(plan("--frame","半身","--upper-only")["rig"]["close"])
+        self.assertEqual(plan("--view","回眸")["rig"]["headYaw"], -60)
+        self.assertEqual(plan("--view","回眸","--head","0","0","0")["rig"]["headYaw"], 0)
+        for angles in (("66","0","0"),("0","-29","0"),("0","0","29"),("nan","0","0")):
+            with self.assertRaises(ValueError):
+                plan("--head", *angles)
+
+    @unittest.skipUnless(shutil.which("node"), "需要 Node.js")
+    def test_mirrored_horns_follow_only_head_and_torso(self):
+        import subprocess
+        subprocess.run(["node","-e", """
+const {buildRig} = require('./scripts/shuangli_rig.js')
+const assert = require('node:assert/strict')
+const near = (a,b) => assert(Math.abs(a-b)<1e-8)
+const dist = (a,b) => Math.hypot(...a.map((v,i)=>v-b[i]))
+const base = buildRig({wings:false}).horns
+const arc = c => c.slice(1).reduce((s,p,i)=>s+dist(p,c[i]),0)
+near(arc(base[0]),20.05953989974569)
+near(dist(base[0][0],base[1][0]),12.9)
+for (const [i,[x,y,z]] of base[0].entries()) near(dist([-x,y,z],base[1][i]),0)
+for (const torso of [{},{twist:28,lean:-15,roll:12,open:70}]) {
+ const neutral=buildRig(torso)
+ for(const neck of [{headRoll:14},{headPitch:-24,headYaw:57,headRoll:-18}]){
+  const rig=buildRig({...torso,...neck})
+  assert.deepEqual(rig.skeleton,neutral.skeleton)
+  assert.deepEqual(rig.legs,neutral.legs)
+  for(const [side,c] of rig.horns.entries()){
+   near(arc(c),arc(base[side]))
+   for(const [i,p] of c.entries()){
+    const [x,y,z]=base[side][i]
+    near(dist(p,rig.head([x,y-39,z])),0)
+   }
+  }
+  assert.deepEqual(rig.horns,buildRig({...torso,...neck,open:0}).horns)
+ }
+}
+const tilt = buildRig({headRoll:14}).horns
+near(Math.abs(tilt[0].at(-1)[1]-tilt[1].at(-1)[1]),dist(base[0].at(-1),base[1].at(-1))*Math.sin(14*Math.PI/180))
+"""],cwd=scene.ROOT,check=True)
+
     def test_rig_scope(self):
-        self.assertNotIn("rig", plan("--frame", "头像"))
+        self.assertTrue(plan("--frame", "头像")["rig"]["close"])
         self.assertFalse(plan("--wings", "画外")["rig"]["wings"])
         self.assertEqual(plan("--wing-pose", "收拢")["rig"]["open"], 0)
         self.assertEqual(plan("--outfit", "解放态")["rig"]["open"], 100)
