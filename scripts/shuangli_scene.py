@@ -6,6 +6,12 @@ import json
 from pathlib import Path
 import re
 import sys
+import shutil
+
+if __package__:
+    from . import shuangli_boards as boards
+else:
+    import shuangli_boards as boards
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = Path("设定图/02_GPT娘_白龙娘")
@@ -282,6 +288,9 @@ def write_reference(path, options):
 
 
 def build(args, root=ROOT):
+    debug = args.debug_plan
+    if debug and (args.boards or args.output_dir):
+        raise ValueError("调试模式不制作或复核拼板")
     parts, sources = load_parts(root)
     view, angle = VIEWS[args.view]
     full, portrait = args.frame == "全身", args.frame == "头像"
@@ -302,6 +311,12 @@ def build(args, root=ROOT):
         return parts[code]
 
     def ref(role, path):
+        path = Path(path)
+        if not path.is_absolute() and not (root / path).is_file():
+            for alternative in (Path(path.name), Path("upload") / path.name, Path("霜璃的小窝") / path.name):
+                if (root / alternative).is_file():
+                    path = alternative
+                    break
         references.append({"role": role, "path": Path(path).as_posix(),
                            "local_file": (root / path).is_file()})
 
@@ -310,7 +325,7 @@ def build(args, root=ROOT):
     if args.view != "背面":
         for name, role in (("1000013893", "窗边轻嘘，日常眼形与脸颊"),
                            ("1000013885", "低头读书，眼睑透视与下颌")):
-            paths = [folder / (name + ext) for folder in (Path("."), Path("upload"))
+            paths = [folder / (name + ext) for folder in (Path("."), Path("upload"), Path("霜璃的小窝"))
                      for ext in (".png", ".webp")]
             ref("面部身份：" + role, next((p for p in paths if (root / p).is_file()), paths[0]))
         lines.append("两张面部母图只定身份。窗边图看眼距、眼裂长度、淡紫虹膜比例与脸颊弧线，"
@@ -325,11 +340,13 @@ def build(args, root=ROOT):
         ref("婚戒（左手无名指可见时）", "霜璃_婚戒_白龙环抱紫晶.webp")
         lines.append("本人左手无名指可见时只戴一枚银白小龙环抱椭圆深紫晶的婚戒，"
                      "星翼、鳞尾与四芒星交织戒臂。遮挡只画可见段，不改变手势。")
-        checks.append("先查小窝婚戒佩戴说明，沿左肩追到小指旁无名指，核对戒指归属。")
+        checks.append("先查小窝婚戒佩戴说明，沿左肩追到左手无名指（小指旁），核对戒指归属。")
     elif ring == "戴戒前":
         lines.append("回画戴戒前，不佩戴婚戒。")
     if standard:
         ref("默认常服三视图", DAILY_SHEET)
+        if not portrait:
+            ref("常服裙身与袖口", DAILY_PARTS)
     if wear_pin:
         ref("左鬓屿星璃结（竖晶藏星版）", DAILY_PIN)
     lines.append(f"成年白龙娘霜璃，{args.frame}构图，{angle}。按可见角度核对" +
@@ -532,6 +549,8 @@ def build(args, root=ROOT):
         extra["翼根位置与背部开口（小窝）"] = index["wing_root_guide"]["path"]
     if any(key.startswith("B") for key in selected):
         extra["B"] = (SHEET / "横版完整设定图_02_表情_原图.png").as_posix()
+    if args.outfit_ref:
+        ref("当次换装参考", args.outfit_ref.resolve())
     if portrait and any((args.rig_out, args.torso, args.legs, args.camera)):
         raise ValueError("头像不生成全身结构参考")
     if not portrait:
@@ -541,50 +560,61 @@ def build(args, root=ROOT):
             options["open"] = (100 if args.outfit == "解放态" else
                                presets["半展开"] if args.wing_pose == "激动" else
                                presets.get(args.wing_pose, presets["日常微收"]))
-        if args.rig_out:
-            write_reference(args.rig_out, options)
-            ref("同机位结构草模，仅核上背、翼架与腿部透视，忽略手臂姿态和配色", args.rig_out.resolve())
-            lines.append("以附加的结构草模核对可见部位，保留指定取景和动作，不照搬草模外观。")
-            checks.append("核实草模与当次动作和视角一致后查看并传入，未匹配须调整。")
-    boards = getattr(args, "boards", None)
-    strict = getattr(args, "preflight", False)
-    if boards and (not strict or method != TECHNIQUES["统一"]):
-        raise ValueError("--boards 仅配合默认三图与 --preflight")
-    if strict:
-        import subprocess
+    package = {}
+    needs_rig = wings or full or (not portrait and not upper)
+    if not debug:
         required = ["耳根上缘", "耳尖略高"]
         if args.view != "背面":
-            required.extend(["窗边图", "读书图"])
+            required.extend(["窗边图", "读书图", "原脸型"])
         if wear_pin:
             required.extend(["竖嵌菱形紫水晶", "无流苏"])
         if ring == "可见" or (ring == "自动" and not portrait):
             required.append("左手无名指")
-        missing = ["提示词缺少" + key for key in required if key not in "".join(lines)]
-        if (wings or full or (not portrait and not upper)) and not args.rig_out:
-            missing.append("--rig-out")
-        files = [root / r["path"] for r in references]
-        if boards:
-            slots = [root / r["path"] for r in references if r["role"].startswith("统一画风参考")] + list(boards)
-            if len(slots) != 5:
-                raise ValueError("需要三张独立画风原图和两张参考板")
-            files.extend(boards)
-        for path in files:
-            if not path.is_file() or subprocess.run(
-                    ["identify", "-regard-warnings", str(path.resolve())],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
-                missing.append(str(path))
+        if wings:
+            required.extend(["独立翼带骨", "两翼均须可辨", "翼膜"])
+        if method == TECHNIQUES["统一"]:
+            required.extend(["局部补光", "体积与投影", "冷暖反射"])
+            if sum(r["role"].startswith("统一画风参考") for r in references) != 3:
+                raise ValueError("默认画风必须有三张独立参考")
+        missing = [key for key in required if key not in "".join(lines)]
         if missing:
-            raise ValueError("缺少或无法读取：" + "、".join(missing))
-        if boards and len({hashlib.sha256(p.read_bytes()).digest() for p in slots}) != 5:
-            raise ValueError("五个传图位置存在重复文件")
+            raise ValueError("提示词缺少：" + "、".join(missing))
+        boards.inspect_sources(root, references)
+    folder = None if debug else boards.workdir(args.output_dir)
+    try:
+        target = args.rig_out or (folder / "pose.png" if folder and needs_rig else None)
+        if target:
+            write_reference(target, options)
+            ref("同机位结构草模，仅核上背、翼架与腿部透视，忽略手臂姿态和配色", target.resolve())
+            lines.append("以附加的结构草模核对可见部位，保留指定取景和动作，不照搬草模外观。")
+            checks.append("核实草模与当次动作和视角一致后查看并传入，未匹配须调整。")
+        if folder:
+            if target:
+                boards.inspect_sources(root, references[-1:])
+                if any(r["sha256"] == references[-1]["sha256"] for r in references[:-1]):
+                    raise ValueError("结构图与素材重复")
+                if references[-1]["size"] != [900, 1080]:
+                    raise ValueError("结构图尺寸异常")
+            checks.insert(0, "核人数、角色归属、取景、动作和场景：" + args.scene)
+            if not portrait:
+                checks.append("沿肩、肘、腕检查手臂与手指，遮挡处不补画；核对服装和接触位置。")
+            checks.append("按定稿核对耳根、尖耳长度与耳坠挂点，确认发饰没有多余流苏。")
+            if wings:
+                checks.append("核对翼根实心点、近远翼和开合形态，检查翼膜褶皱与背部开口。")
+            package = boards.package(root, references, checks, folder, args.boards)
+            lines.append("身份板按角色定稿核对五官和配件。板内局部放大只供比对，勿复制拼板布局。")
+    except Exception:
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)
+        raise
     return {
-        **({"input_slots": [str(p) for p in slots]} if boards else {}),
+        **package,
         **({"rig": options} if not portrait else {}),
         "selected": dict(sorted(selected.items())), "prompt": "\n".join(lines),
         "references": references,
         "detail_options": extra,
         "review": checks,
-        "status": "待核对参考图，未传图、未生成、未验收",
+        "status": ("仅调试，禁止用于出图" if debug else "本地预检通过，待看板") + "，未传图、未生成、未验收",
     }
 
 
@@ -592,8 +622,12 @@ def parse(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--ring", choices=("自动", "可见", "遮挡", "戴戒前"), default="自动")
     p.add_argument("--upper-only", action="store_true", help="半身未露腰胯、屈腿")
-    p.add_argument("--preflight", action="store_true", help="严格核对本地图片，需要 ImageMagick")
-    p.add_argument("--boards", type=Path, nargs=2, help="默认三图模式附加的身份板与结构板，配合 --preflight")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--debug-plan", action="store_true", help="只调试提示词，不输出传图清单")
+    mode.add_argument("--preflight", action="store_true", help="兼容旧命令，预检默认开启")
+    p.add_argument("--output-dir", type=Path, help="新建独立运行目录的父路径，默认系统临时目录")
+    p.add_argument("--boards", type=Path, nargs=2, help="复核已有的自动身份板和结构板是否与当次一致")
+    p.add_argument("--outfit-ref", type=Path, help="当次额外换装参考图")
     p.add_argument("--view", choices=VIEWS, default="正面")
     p.add_argument("--frame", choices=["全身", "半身", "头像"], default="全身")
     expr = p.add_mutually_exclusive_group()
