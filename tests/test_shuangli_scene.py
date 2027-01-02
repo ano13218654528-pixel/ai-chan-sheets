@@ -537,7 +537,8 @@ class PoseRigTests(unittest.TestCase):
         p = plan("--frame", "头像", "--head", "-35", "10", "-14")
         self.assertEqual([p["rig"][k] for k in ("headYaw", "headPitch", "headRoll")], [-35,10,-14])
         self.assertIn("角尖自然高低差", p["prompt"])
-        self.assertTrue(plan("--frame","半身","--upper-only","--wings","画外")["rig"]["close"])
+        self.assertFalse(plan("--frame","半身","--upper-only","--wings","画外")["rig"]["close"])
+        self.assertTrue(plan("--frame","半身","--upper-only","--wings","画外")["rig"]["upperBody"])
         self.assertFalse(plan("--frame","半身","--upper-only")["rig"]["close"])
         self.assertEqual(plan("--view","回眸")["rig"]["headYaw"], -60)
         self.assertEqual(plan("--view","回眸","--head","0","0","0")["rig"]["headYaw"], 0)
@@ -576,6 +577,65 @@ for (const torso of [{},{twist:28,lean:-15,roll:12,open:70}]) {
 }
 const tilt = buildRig({headRoll:14}).horns
 near(Math.abs(tilt[0].at(-1)[1]-tilt[1].at(-1)[1]),dist(base[0].at(-1),base[1].at(-1))*Math.sin(14*Math.PI/180))
+"""],cwd=scene.ROOT,check=True)
+
+    def test_limb_controls_and_precedence(self):
+        p = plan("--frame", "半身", "--upper-only", "--scene", "床上伸懒腰")
+        self.assertEqual(p["rig"]["armPose"], "伸懒腰")
+        self.assertEqual(p["rig"]["armR"], scene.ARM_POSES["伸懒腰"][0])
+        self.assertTrue(p["rig"]["upperBody"])
+        self.assertIn("上臂、前臂和手掌段长度固定", p["prompt"])
+        p = plan("--scene", "伸懒腰", "--arm-right","95","75","92","15","20","-10",
+                 "--legs","10","20","30","40","--leg-left","80","20","75","15","-10")
+        self.assertEqual(p["rig"]["armR"], [95,75,92,15,20,-10])
+        self.assertEqual(p["rig"]["armL"], scene.ARM_POSES["伸懒腰"][1])
+        self.assertEqual(p["rig"]["legR"], [10,1,20,0,0])
+        self.assertEqual(p["rig"]["legL"], [80,20,75,15,-10])
+        for flag, values in (("--arm-right",["176","90","20","15","0","0"]),
+                            ("--arm-left",["90","90","-1","0","0","0"]),
+                            ("--arm-left",["90","90","10","0","0","nan"]),
+                            ("--leg-right",["0","65","150","45","36"]),
+                            ("--leg-left",["0","-21","0","0","0"])):
+            with self.assertRaises(ValueError):
+                plan(flag,*values)
+        self.assertFalse(plan("--frame","头像","--scene","招手")["rig"]["close"])
+        with self.assertRaises(ValueError):
+            plan("--frame","头像","--leg-right","0","1","0","0","0")
+
+    @unittest.skipUnless(shutil.which("node"), "需要 Node.js")
+    def test_arm_leg_lengths_and_independence(self):
+        import subprocess
+        subprocess.run(["node","-e", """
+const {buildRig,armPresets}=require('./scripts/shuangli_rig.js')
+const assert=require('node:assert/strict')
+const dist=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]))
+const near=(a,b)=>assert(Math.abs(a-b)<1e-8)
+const base=buildRig(), mirror=([x,y,z])=>[-x,y,z]
+for(const [a,b] of Object.values(armPresets)){
+ const r=buildRig({armR:a,armL:b})
+ assert.deepEqual(r.skeleton,base.skeleton);assert.deepEqual(r.horns,base.horns)
+ assert.deepEqual(r.legs,base.legs)
+ for(const [s,arm] of r.arms.entries()){
+  const [shoulder,elbow,wrist,tip]=arm.points
+  near(dist(shoulder,elbow),27);near(dist(elbow,wrist),24);near(dist(wrist,tip),15.5)
+  near(dist(shoulder,base.arms[s].points[0]),0)
+ }
+ if(JSON.stringify(a)===JSON.stringify(b))
+  r.arms[0].points.forEach((p,j)=>near(dist(mirror(p),r.arms[1].points[j]),0))
+}
+const arm=[130,70,42,17,30,-25],leg=[80,21,92,18,-12]
+const r=buildRig({armR:arm,legL:leg})
+assert.deepEqual(r.arms[0],base.arms[0]);assert.deepEqual(r.legs[1],base.legs[1])
+assert.deepEqual(r.skeleton,base.skeleton);assert.deepEqual(r.horns,base.horns)
+const [h,k,a,f]=r.legs[0];near(dist(h,k),44);near(dist(k,a),42)
+const ankle=buildRig({armR:arm,legL:[...leg.slice(0,4),25]})
+assert.deepEqual(ankle.legs[0].slice(0,3),r.legs[0].slice(0,3))
+near(dist(a,f),dist(a,ankle.legs[0][3]));assert(dist(f,ankle.legs[0][3])>1)
+const neck=buildRig({armR:arm,legL:leg,headRoll:24,open:100})
+assert.deepEqual(neck.arms,r.arms);assert.deepEqual(neck.legs,r.legs)
+const chest=buildRig({armR:arm,legL:leg,twist:26,lean:15,roll:-11})
+r.arms.forEach((a,s)=>a.points.forEach(([x,y,z],j)=>near(dist(chest.arms[s].points[j],chest.back([x,y-39,z])),0)))
+assert.deepEqual(chest.legs,r.legs)
 """],cwd=scene.ROOT,check=True)
 
     def test_rig_scope(self):
