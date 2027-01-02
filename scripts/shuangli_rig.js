@@ -315,7 +315,7 @@ function torsoMesh(parts){
 }
 function tailMesh(o,hip){
  const chain=[[0,6,8]],radii=[],frames=[],n=48,L=o.length||126
- let side=[1,0,0]
+ let side=[1,0,0],prevAxis=[0,0,1],spines=[]
  for(let i=0;i<n;i++){
   const t=(i+.5)/n
   const yaw=rad*(o.sweep??68)*Math.sin(Math.PI*.78*t)+rad*(o.curl??25)*Math.sin(2*Math.PI*t)
@@ -325,12 +325,26 @@ function tailMesh(o,hip){
  }
  for(let i=0;i<=n;i++){
   let t=i/n,axis=norm(sub(chain[Math.min(n,i+1)],chain[Math.max(0,i-1)]))
+  // Minimal rotation parallel transport, then independent axial roll.
+  const c=clamp(dot(prevAxis,axis),-1,1),v=cross(prevAxis,axis)
+  if(len(v)>1e-9)side=add(add(mul(side,c),cross(v,side)),mul(v,dot(v,side)/(1+c)))
   side=norm(sub(side,mul(axis,dot(side,axis))))
-  let dorsal=cross(axis,side)
-  frames.push([side,dorsal]);radii.push((8.2-3.8*Math.exp(-t*32))*(1-t)**.87)
+  prevAxis=axis
+  const dorsal0=cross(axis,side),roll=(o.tailRoll||0)*rad*t*t*(3-2*t)
+  const lateral=add(mul(side,co(roll)),mul(dorsal0,si(roll)))
+  const dorsal=cross(axis,lateral)
+  frames.push([lateral,dorsal]);radii.push((8.2-3.8*Math.exp(-t*32))*(1-t)**.87)
   if(i>=2&&i<43&&i%3===2){
-   const u=add(chain[i],mul(dorsal,radii[i]*.86)),v=add(u,add(mul(dorsal,3.6*(1-t)),mul(axis,2.3*(1-t))))
-   rod(u,v,1.75*(1-t),.05,pearl,plum)
+   const radius=radii[i],height=3.6*(1-t)*.55
+   const foot=add(chain[i],mul(dorsal,radius-.12))
+   const tip=add(foot,add(mul(dorsal,height),mul(axis,1.25*(1-t))))
+   // A flattened, broad-root fin rather than a tall cylindrical spike.
+   surface(7,14,(u,v)=>{
+    const z=2*Math.PI*v,k=Math.pow(1-u,.85),mid=lerp(foot,tip,u*u)
+    const rim=add(mul(axis,1.85*(1-t)*co(z)),mul(lateral,.85*(1-t)*si(z)))
+    return [add(mid,mul(rim,k)),add(mul(axis,.6*co(z)),add(mul(lateral,si(z)),mul(dorsal,.35)))]
+   },pearl,boneShade)
+   spines.push({i,foot:hip(foot),tip:hip(tip),dorsal:sub(hip(dorsal),hip([0,0,0])),height})
   }
  }
  for(let i=0;i<n;i++)surface(1,18,(u,v)=>{
@@ -338,7 +352,12 @@ function tailMesh(o,hip){
   let h=lerp(rim(i),rim(i+1),u)
   return [add(lerp(chain[i],chain[i+1],u),mul(h,mix(radii[i],radii[i+1],u))),h]
  },i>=40?[221,194,255]:bone,boneShade)
- return {points:chain.map(hip),radii}
+ if(o.dorsalGuide)for(let i=0;i<43;i++)surface(1,4,(u,v)=>{
+  const a=Math.PI/2+(v-.5)*.15, rim=k=>add(mul(frames[k][0],co(a)),mul(frames[k][1],si(a)))
+  const h=norm(lerp(rim(i),rim(i+1),u))
+  return [add(lerp(chain[i],chain[i+1],u),mul(h,mix(radii[i],radii[i+1],u)+.13)),h]
+ },[170,108,210],[108,63,156])
+ return {points:chain.map(hip),radii,spines,frames}
 }
 
 function buildRig(options={}){
@@ -404,7 +423,7 @@ function buildRig(options={}){
  }
  transform=pelvis
  const tt=faces.length;const tail=o.tail===false?null:tailMesh(o,pelvis)
- if(tail)groups.push(["尾",faces.slice(tt)])
+ if(tail)groups.push(["尾",faces.slice(tt)]); const tailEnd=faces.length
  const seat=pelvis([0,-9.8,0]),floor=o.seated?-48:-92
  const gaps=soles.map(s=>Math.min(...s.map(p=>p[1]))-floor)
  transform=p=>p
@@ -426,7 +445,7 @@ function buildRig(options={}){
  if(o.support)for(let [n,p] of report.hits)ball(p,2.2,[255,55,61],[173,22,63])
  // Fit using the same perspective projection for every surface.
  for(const triangles of [faces,skins])for(const tri of triangles)for(const vertex of tri)bounds.push(vertex[0])
- return {report,feet,skeleton,legs,arms,pelvis,tail,gaps,seat,soles,back,head,horns,startHead,endHead,startLower}
+ return {report,feet,skeleton,legs,arms,pelvis,tail,gaps,seat,soles,back,head,horns,startHead,endHead,startLower,tt,tailEnd}
 }
 function render(options,W=900,H=1080){
  const o={...defaults,...options}
@@ -441,8 +460,8 @@ function render(options,W=900,H=1080){
   const q=D/(D-depth)
   return [a*q,(b*si(pitch)-c*co(pitch))*q,depth,q]
  }
- const detail=o.detail,idx=detail==="左手"||detail==="左脚"?0:1,arm=rig.arms[idx];if(o.callback)o.callback(rig);const opaque=detail?faces.slice(...(detail.endsWith("手")?[arm.start,arm.end]:rig.feet[idx])):o.close?faces.slice(rig.startHead,rig.endHead):o.lowerBody?faces.slice(rig.startLower):o.upperBody?faces.slice(0,rig.startLower):faces
- const frame=detail?opaque.flatMap(f=>f.map(v=>v[0])):o.close||o.upperBody||o.lowerBody?[...opaque,...(o.close||o.lowerBody?[]:skins)].flatMap(f=>f.map(v=>v[0])):bounds
+ const detail=o.detail,idx=detail==="左手"||detail==="左脚"?0:1,arm=rig.arms[idx];if(o.callback)o.callback(rig);const opaque=o.tailOnly?faces.slice(rig.tt,rig.tailEnd):detail?faces.slice(...(detail.endsWith("手")?[arm.start,arm.end]:rig.feet[idx])):o.close?faces.slice(rig.startHead,rig.endHead):o.lowerBody?faces.slice(rig.startLower):o.upperBody?faces.slice(0,rig.startLower):faces
+ const frame=o.tailOnly?opaque.flatMap(f=>f.map(v=>v[0])):detail?opaque.flatMap(f=>f.map(v=>v[0])):o.close||o.upperBody||o.lowerBody?[...opaque,...(o.close||o.lowerBody?[]:skins)].flatMap(f=>f.map(v=>v[0])):bounds
  const raw=frame.map(cam),xs=raw.map(x=>x[0]),ys=raw.map(x=>x[1])
  const l=xs.reduce((a,v)=>Math.min(a,v),Infinity),r=xs.reduce((a,v)=>Math.max(a,v),-Infinity),u=ys.reduce((a,v)=>Math.min(a,v),Infinity),b=ys.reduce((a,v)=>Math.max(a,v),-Infinity)
  const S=.88*Math.min(W/(r-l),H/(b-u))
@@ -478,7 +497,7 @@ function render(options,W=900,H=1080){
  }
  // Isolate the local detail from foreground limbs and membranes.
  fill(opaque,depth,pix,false)
- if(!detail&&!o.close&&!o.lowerBody)fill(skins,surfaceZ,temp,true)
+ if(!o.tailOnly&&!detail&&!o.close&&!o.lowerBody)fill(skins,surfaceZ,temp,true)
  for(let i=W;i<W*H-W;i++){
   const k=i*4
   if(depth[i]>-1e5){

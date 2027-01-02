@@ -705,6 +705,48 @@ for(const open of [0,44,70,100]){
             with self.assertRaises(ValueError):
                 plan(*args)
 
+    def test_tail_roll_scene_linkage(self):
+        name = "D05_龙尾背棘扭转结构.webp"
+        for tail in ("入画", "画外"):
+            r = plan("--frame", "半身", "--tail", tail, "--tail-roll", "110")
+            self.assertEqual(r["rig"]["tailRoll"], 110)
+            self.assertEqual(any(x["path"].endswith(name) for x in r["references"]), tail == "入画")
+            self.assertEqual("旧三维背棘的55%" in r["prompt"], tail == "入画")
+            self.assertEqual("D05 背棘：" in "".join(r["review"]), tail == "入画")
+        self.assertEqual(plan()["rig"]["tailRoll"], 0)
+        for value in ("181", "-181", "nan"):
+            with self.assertRaises(ValueError):
+                plan("--tail-roll", value)
+
+    @unittest.skipUnless(shutil.which("node"), "需要 Node.js")
+    def test_tail_roll_geometry(self):
+        import subprocess
+        subprocess.run(["node", "-e", """
+const {buildRig, render}=require('./scripts/shuangli_rig.js')
+const assert=require('node:assert/strict')
+const dot=(a,b)=>a.reduce((s,x,k)=>s+x*b[k],0), sub=(a,b)=>a.map((x,k)=>x-b[k]), norm=a=>Math.hypot(...a)
+for(const pose of [{sweep:60,curl:20},{sweep:-90,curl:55,py:25,pp:13,pr:-12}]){
+ const a=buildRig({...pose,tailRoll:0})
+ for(const roll of [110,-125,180,-180]){
+  const b=buildRig({...pose,tailRoll:roll}),t=b.tail
+  assert.deepEqual(a.tail.points,t.points)
+  assert.deepEqual(a.tail.radii,t.radii)
+  assert.deepEqual(a.arms,b.arms);assert.deepEqual(a.legs,b.legs);assert.deepEqual(a.skeleton,b.skeleton)
+  assert.equal(t.spines.length,a.tail.spines.length)
+  assert.deepEqual(t.frames[0],a.tail.frames[0])
+  assert.notDeepEqual(t.frames[30],a.tail.frames[30])
+  for(const s of t.spines){
+   assert(Math.abs(dot(sub(s.foot,t.points[s.i]),s.dorsal)-(t.radii[s.i]-.12))<1e-7)
+   assert(Math.abs(dot(sub(s.tip,s.foot),s.dorsal)-3.6*(1-s.i/48)*.55)<1e-7)
+   assert(s.i<43)
+  }
+  for(let j=1;j<t.points.length;j++)assert(Math.abs(norm(sub(t.points[j],t.points[j-1]))-126/48)<1e-7)
+ }
+}
+const opt={wings:false,tailOnly:true,dorsalGuide:true,sweep:60,curl:20,lift:25,az:35}
+assert.notDeepEqual(render({...opt,tailRoll:0},180,200),render({...opt,tailRoll:110},180,200))
+"""], cwd=scene.ROOT, check=True, timeout=60)
+
     @unittest.skipUnless(shutil.which("node"), "需要 Node.js")
     def test_full_rig_geometry(self):
         import subprocess

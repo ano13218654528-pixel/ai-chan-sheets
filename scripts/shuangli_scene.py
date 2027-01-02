@@ -268,6 +268,7 @@ def rig_options(args, wings):
     opt["py"], opt["pp"], opt["pr"] = limb_controls("骨盆", args.pelvis, [(-45,45),(-30,30),(-30,30)])
     opt["sweep"], opt["curl"], opt["lift"], opt["length"] = limb_controls(
         "龙尾", args.tail_rig, [(-110,110),(-60,60),(-10,30),(100,155)])
+    opt["tailRoll"], = limb_controls("龙尾轴向扭转", [args.tail_roll], [(-180,180)])
     opt["wm"], opt["tm"] = limb_controls("翼尾权重", args.mass, [(0,8),(0,15)])
     opt["toes"], = limb_controls("脚趾", [args.toes], [(0,45)])
     for side, key, manual in (("右","gr",args.hand_right),("左","gl",args.hand_left)):
@@ -481,11 +482,13 @@ def build(args, root=ROOT):
         lines.append("双翼在取景范围外。")
         checks.append("双翼画外，检查头后和肩旁有无误入画的翼爪或翼膜。")
     if tail:
-        ref("完整龙尾", DETAIL / "D05_龙尾全貌.webp")
+        ref("完整龙尾（仅鳞片、色彩和单尖）", DETAIL / "D05_龙尾全貌.webp")
+        ref("D05 背棘扭转结构（紫线仅示局部背侧中线）", DETAIL / "D05_龙尾背棘扭转结构.webp")
         lines.append("尾根在腰臀后方，菱形白鳞错叠，" + use("D05") +
-                     "尾巴自然弯成开阔的弧线，避免自交。经过裙摆或长发遮挡时，两端粗细与切线接续。")
+                     "旧 D05 仅取材质、粗细和尾尖；背棘高度和扭转取新版结构。紫线只是定位标记，不画到成图。尾巴自然弯成开阔的弧线，避免自交。经过裙摆或长发遮挡时，两端粗细与切线接续。")
         checks.extend([
             "龙尾数量：一个尾根、一条尾身、一个尾尖。背棘在尾尖前收住，淡紫尾尖自然上翘，内缘平滑，不能分叉或另生倒钩。",
+            "D05 背棘：宽根低矮后掠，旧模型高度55%；沿尾段局部背侧中线，与鳞列、轴向扭转及自遮挡同步，不能强行朝向画面上方。",
             "龙尾连续性：从腰臀沿尾身追到尾尖，再逆向核对。遮挡两侧的粗细、切线、鳞列和背棘"
             "都要接得上。出现分叉、悬空尾尖或无法接续的第二段尾身即不通过。",
         ])
@@ -633,6 +636,8 @@ def build(args, root=ROOT):
                            presets["半展开"] if args.wing_pose == "激动" else
                            presets.get(args.wing_pose, presets["日常微收"]))
     options["tail"] = tail
+    if tail:
+        lines.append(f"本次尾端轴向扭转结构参数：{options['tailRoll']:g}°，由尾根零扭转平滑过渡；同机位核对背棘可见面与遮挡，不强行露棘。")
     arms_visible = not portrait or bool(options["gr"] or options["gl"] or args.arm_right or args.arm_left or options["armPose"] != "自然")
     body_frame = wings or not portrait or arms_visible
     options["close"] = not body_frame
@@ -663,6 +668,8 @@ def build(args, root=ROOT):
             required.append("左手无名指")
         if wings:
             required.extend(["独立翼带骨", "两翼均须可辨", "翼膜", "浅紫灰色低对比柔脊"])
+        if tail:
+            required.extend(["宽根低矮后掠弧棘", "55%", "局部背侧中线", "轴向扭转"])
         if method == TECHNIQUES["统一"]:
             required.extend(["局部补光", "体积与投影", "冷暖反射"])
             if sum(r["role"].startswith("统一画风参考") for r in references) != 3:
@@ -693,6 +700,10 @@ def build(args, root=ROOT):
                     leg_detail = folder / "legs.png"
                     write_reference(leg_detail, dict(options, upperBody=False, lowerBody=True))
                     ref("同机位下肢近景，核髋膝踝及脚掌朝向", leg_detail.resolve())
+            if folder and tail:
+                tail_detail = folder / "tail.png"
+                write_reference(tail_detail, dict(options, tailOnly=True, dorsalGuide=True))
+                ref("同机位龙尾近景，仅核背棘附着、扭转与遮挡，紫线不入画", tail_detail.resolve())
             if folder and body_frame:
                 detail = folder / "horns.png"
                 write_reference(detail, dict(options, close=True, cropFromBody=True))
@@ -777,6 +788,7 @@ def parse(argv=None):
     p.add_argument("--support", choices=("自动","站姿","坐姿","非地面"), default="自动")
     p.add_argument("--pelvis", type=float, nargs=3, default=[0,0,0])
     p.add_argument("--tail-rig", type=float, nargs=4, default=[68,25,0,126])
+    p.add_argument("--tail-roll", type=float, default=0, help="独立尾端轴向扭转角（-180 至 180°），不改变尾身中心线")
     p.add_argument("--mass", type=float, nargs=2, default=[2,5])
     p.add_argument("--toes", type=float, default=0)
     p.add_argument("--hand-right", choices=HANDS)
