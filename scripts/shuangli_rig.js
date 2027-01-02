@@ -195,17 +195,37 @@ function makeHorns(head){
  const curves=[]
  for(const side of [-1,1]){
   const mirror=([x,y,z])=>[side*x,y,z]
-  const ring=(t,v)=>{
-   const tangent=norm(sub(axis(t+.001),axis(t-.001)))
-   const a=norm(cross(tangent,[0,0,1])),b=cross(tangent,a)
-   const u=2*Math.PI*v
-   const normal=add(mul(a,co(u)),mul(b,si(u)))
-   const r=2.78*(1-t)**.83*(1+.06*co(6*u))*(1-.085*co(t*14*Math.PI))
-   return [mirror(add(axis(t),mul(normal,r))),mirror(normal)]
-  }
+  // Six continuous ridges. Each plate has a curved lip and a short bevel.
+  const steps=[0,.05,.20,.45,.70,.85,.94,1]
   for(let i=0;i<7;i++){
-   surface(5,18,(u,v)=>ring((i+u)/7,v),bone,[155,126,197])
-   if(i)surface(1,18,(u,v)=>{const [p,n]=ring((i+.076*u)/7,v);return [add(p,mul(n,.044)),n]},[207,186,229],[107,86,158])
+   const point=(s,v)=>{
+    const u=v*Math.PI/3, edge=co(6*u), base=(i+s)/7
+    const t=base-.013*edge*si(Math.PI*base)
+    const tangent=norm(sub(axis(t+.001),axis(t-.001)))
+    const a=norm(cross(tangent,[0,0,1])),b=cross(tangent,a)
+    const normal=add(mul(a,co(u)),mul(b,si(u)))
+    const lip=Math.max(0,1-Math.abs(s-.94)/(s>.94?.06:.28))
+    const flare=(1-t)**.6
+    const radius=2.78*(1-t)**.83*(.93+.08*s+.035*(1-t)**4+
+     .052*edge+lip*flare*(.135+.085*edge))
+    return [add(axis(t),mul(normal,radius)),normal]
+   }
+   for(let facet=0;facet<6;facet++){
+    // Separate normals at crease lines, identical positions on shared edges.
+    const panel=(lo,hi,light,dark)=>surface(hi-lo,6,(x,y)=>{
+     const s=steps[lo+Math.round(x*(hi-lo))],v=facet+y
+     const [p,n]=point(s,v)
+     const q=Math.min(s,.995),w=facet+.5
+     const along=sub(point(Math.min(steps[hi],q+.001),w)[0],
+                     point(Math.max(steps[lo],q-.001),w)[0])
+     const across=sub(point(q,facet+1)[0],point(q,facet)[0])
+     const flat=norm(cross(across,along))
+     return [mirror(p),mirror(norm(add(mul(flat,dot(flat,n)<0?-.82:.82),mul(n,.18))))]
+    },light,dark)
+    panel(0,5,bone,[155,126,197])
+    panel(5,6,[221,202,241],[129,99,172])
+    panel(6,7,[207,186,229],[107,86,158])
+   }
   }
   curves.push(Array.from({length:71},(_,k)=>head(mirror(axis(k/70)))))
  }
