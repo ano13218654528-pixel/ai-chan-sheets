@@ -1,4 +1,61 @@
 'use strict'
+// Static proxy weights and support polygon. No IK or cloth simulation.
+function assess(r,o){
+ const {arms,legs,tail,soles,back,head,pelvis}=r
+ let sum=[0,0,0],mass=0
+ function weight(p,m){sum=add(sum,mul(p,m));mass+=m}
+ weight(head([0,26,0]),8);weight(back([0,-5,0]),34);weight(pelvis([0,6,0]),18)
+ for(let {points:[a,b,c],fingers} of arms){weight(lerp(a,b,.44),2.8);weight(lerp(b,c,.43),1.6);weight(fingers[2][0],.6)}
+ for(let [a,b,c,d] of legs){weight(lerp(a,b,.43),9.5);weight(lerp(b,c,.43),4.3);weight(lerp(c,d,.45),1.2)}
+ for(let w of r.skeleton)weight(lerp(w[0],w[2],.55),o.wm??2)
+ if(tail)for(let i=0;i<48;i++)weight(lerp(tail.points[i],tail.points[i+1],.5),(o.tm??5)*tail.radii[i]**2/tail.radii.reduce((s,x)=>s+x*x,0))
+ let com=mul(sum,1/mass),floor=o.seated?-48:-92
+ const plane=([x,y,z])=>[x,z],P=soles.flat().filter(p=>Math.abs(p[1]-floor)<.4).map(plane)
+ if(o.seated)for(let s of [-1,1])for(let z of [-8,-6]){
+ let p=pelvis([8*s,-9.8,z]);if(Math.abs(p[1]+9.8)<.5)P.push(plane(p))}
+ const turn=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+ function half(ps){let h=[];for(let p of ps){while(h.length>1&&turn(h.at(-2),h.at(-1),p)<=0)h.pop();h.push(p)}h.pop();return h}
+ P.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);let hull=half(P).concat(half(P.reverse()))
+ let margin=hull.length<3?null:Math.min(...hull.map((a,i)=>{let b=hull[(i+1)%hull.length];return turn(a,b,plane(com))/Math.hypot(a[0]-b[0],a[1]-b[1])}))
+ return {com,hull,margin}
+}
+function collision(groups){
+ const hits=[]
+ function cuts(a,b,t){
+ let [v,w,u]=t,e=sub(w,v),f=sub(u,v),d=sub(b,a),p=cross(d,f),det=dot(e,p)
+ if(Math.abs(det)<1e-8)return false
+ let s=sub(a,v),x=dot(s,p)/det;if(x<0||x>1)return false
+ let q=cross(s,e),y=dot(d,q)/det;if(y<0||y+x>1)return false
+ let k=dot(f,q)/det;return k>1e-5&&k<.99999
+ }
+ function thru(a,b){return cuts(a[0],a[1],b)||cuts(a[1],a[2],b)||cuts(a[2],a[0],b)}
+ let grid=new Map()
+ for(let [name,tris] of groups){
+ let done=new Set()
+ for(let tri of tris){
+ let t=tri.map(v=>v[0]),[a,b,c]=t
+ let lo=a.map((x,i)=>Math.min(x,b[i],c[i])),hi=a.map((x,i)=>Math.max(x,b[i],c[i]))
+ for(let x=Math.floor(lo[0]/4);x<=hi[0]/4;x++)for(let y=Math.floor(lo[1]/4);y<=hi[1]/4;y++)for(let z=Math.floor(lo[2]/4);z<=hi[2]/4;z++){
+ let key=x*1e6+y*1000+z,bin=grid.get(key)
+ if(!bin)grid.set(key,bin=[])
+ for(let g of bin){
+ if(g.name===name||done.has(g.name))continue
+ if((name==='胸肩'&&(/翼|头/.test(g.name)))||(name==='骨盆'&&g.name==='胸肩')||(name.endsWith('腿')&&g.name==='骨盆')||(name==='尾'&&g.name==='骨盆')){done.add(g.name);continue}
+ if(lo[0]>g.hi[0]||lo[1]>g.hi[1]||lo[2]>g.hi[2]||hi[0]<g.lo[0]||hi[1]<g.lo[1]||hi[2]<g.lo[2])continue
+ if(thru(t,g.t)||thru(g.t,t)){
+ let p=lerp(a,b,.5)
+ if(name==='胸肩'&&g.name.endsWith('臂')&&len(sub(p,groups.elbows[g.name]))<5)continue
+ hits.push([g.name+'·'+name,p]);done.add(g.name)
+ }
+ }
+ bin.push({t,lo,hi,name})
+ }
+ }
+ }
+ return hits
+}
+
+
 const rad=Math.PI/180,si=Math.sin,co=Math.cos, mix=(a,b,t)=>a+(b-a)*t,
  add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,k)=>a.map(x=>x*k),
  lerp=(a,b,t)=>add(a,mul(sub(b,a),t)),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),
@@ -124,7 +181,7 @@ const ARM_REST=[17,90,8,90,0,0], LEG_REST=[0,1,0,0,0]
 const armPresets={
  neutral:[ARM_REST,ARM_REST],
  stretch:[[150,76,20,15,28,-12],[150,76,20,15,28,-12]],
- hug:[[75,40,85,90,15,0],[75,40,85,90,15,0]],
+ hug:[[75,55,70,90,15,0],[75,55,70,90,15,0]],
  wave:[[98,88,88,4,15,7],ARM_REST]
 }
 const defaults={armR:ARM_REST,armL:ARM_REST,legR:null,legL:null,headYaw:0,headPitch:0,headRoll:0,twist:0,lean:0,roll:0,right:0,left:0,bendR:0,bendL:0,az:180,el:0,distance:260,open:44,wings:true}
@@ -154,16 +211,20 @@ function makeHorns(head){
  }
  return curves
 }
-// Orthonormal limb frame; each link has a fixed length. No IK or finger articulation.
+// Orthonormal limb frame; each link has a fixed length. Shoulder and wrist use separate local frames.
 function limbAngles(values,limits){
  if(!Array.isArray(values)||values.length!==limits.length||
     values.some((v,i)=>!Number.isFinite(v)||v<limits[i][0]||v>limits[i][1]))
   throw Error("四肢关节参数超出范围")
  return values.map(v=>v*rad)
 }
-function makeArm(side,values,back){
+function makeArm(side,values,back,on,parts,o){
  const [e,p,b,t,r,w]=limbAngles(values,[[0,175],[-90,180],[0,145],[-180,180],[-90,90],[-60,60]])
- const A=[side*15,5,0]
+ const q=clamp((values[0]-17)/143,0,1),up=q*q*(3-2*q)
+ const forward=Math.max(0,co(p))*si(e)*Math.min(1,q*4)
+ const dy=on?3.2*up:0,dz=on?-3*forward:0
+ const A=[side*15*co(Math.asin(dz/9)),5+dy,dz]
+
  const upper=[side*si(e)*si(p),-co(e),-si(e)*co(p)]
  const tangent=[side*co(e)*si(p),si(e),-co(e)*co(p)]
  // Mirroring is anatomical; positive axial rotation turns the elbow bend towards the front.
@@ -177,28 +238,117 @@ function makeArm(side,values,back){
  const pad=add(mul(lower,-si(w)),mul(palmBend,co(w)))
  const wide=mul(cross(hand,pad),side)
  const D=add(C,mul(hand,15.5))
- ball(A,4.6,suit,shade);rod(A,B,4.5,3.1,suit,shade);ball(B,3.15,suit,shade)
+ parts.push([A,B])
  rod(B,C,3.1,2.1,pearl,shade);ball(C,2.1,pearl,shade)
- // A simple palm/finger envelope plus thumb direction, not a finger rig.
- const mid=add(C,mul(hand,7.75))
- surface(9,14,(u,v)=>{
-  const a=Math.PI*(u-.5),q=v*2*Math.PI
-  const x=add(mul(wide,co(a)*co(q)),mul(pad,co(a)*si(q)))
-  return [add(mid,add(mul(hand,7.75*si(a)),add(mul(wide,3.45*co(a)*co(q)),mul(pad,1.65*co(a)*si(q))))),add(mul(hand,si(a)),x)]
+ const start=faces.length
+ const at=(x,y,z)=>add(C,add(mul(wide,x),add(mul(hand,y),mul(pad,z))))
+ surface(10,18,(u,v)=>{
+ const a=2*Math.PI*v, k=Math.min(1,.56+u*1.2)*Math.min(1,(1-u)*8)
+ return [at(3.55*k*co(a),9*u,1.45*k*si(a)),add(mul(wide,co(a)),mul(pad,si(a)))]
  },pearl,shade)
- const thumb=add(add(C,mul(hand,4.8)),mul(wide,2.3))
- const thumbTip=add(add(C,mul(hand,9.7)),mul(wide,4.25))
- rod(thumb,thumbTip,1.25,.65,pearl,shade);ball(thumbTip,.65,pearl,shade)
- return {points:[A,B,C,D].map(back), palm:back(add(C,mul(pad,4))), thumb:back(thumbTip)}
+ const fingers=[]
+ let grip=side>0?o.gr:o.gl,f=(o['flex'+(side>0?'R':'L')]??24)/100
+ for(let i=0;i<5;i++){
+ let h=([f,0,1,[.72,.66,.52,.55,.66][i],[.79,.81,.84,.88,.92][i]][grip||0])
+ let pos=i?at(4.25-i*1.7,8.35-Math.max(0,i-3)*.6,0):at(2.3,3.2,.65)
+ const path=[back(pos)],lengths=[[3.4,2.8,2.1],[3.8,2.4,1.8],[4.2,2.7,1.9],[3.9,2.5,1.8],[3.1,1.9,1.6]][i]
+ let prev=i?.79:1.04
+ for(let j=0;j<3;j++){
+ let ang=h*[78,172,234][j]*rad, spread=(2.4-i)*.08*(1-h)
+ let dir=i?add(mul(hand,co(ang)),add(mul(pad,si(ang)),mul(wide,spread))):
+ add(mul(hand,[.88,.85,.74][j]),add(mul(wide,[.65,.31,.15][j]-h*[.65,1.35,2.1][j]),mul(pad,[.18,.05,0][j]+h*[.88,.27,-.08][j])))
+ let end=add(pos,mul(norm(dir),lengths[j])),next=prev*.91
+ ball(pos,prev,pearl,shade);rod(pos,end,prev,next,pearl,shade);pos=end;prev=next;path.push(back(end))
+ }
+ ball(pos,prev,pearl,shade);fingers.push(path)
+ }
+ const result={points:[A,B,C,D].map(back),palm:back(add(C,mul(pad,4))),thumb:fingers[0][3],fingers}
+ Object.defineProperties(result,{start:{value:start},end:{value:faces.length}})
+ return result
 }
+// Surface nets: one connected implicit shoulder girdle and upper arms.
+let cacheKey='',cacheMesh
+function torsoMesh(parts){
+ const key=JSON.stringify(parts)
+ if(key!==cacheKey){
+ const smooth=(a,b,k)=>Math.min(a,b)-Math.max(0,k-Math.abs(a-b))**2/(4*k)
+ const seg=(a,b,r,t)=>{
+  const [x,y,z]=a,[u,v,w]=sub(b,a),l=u*u+v*v+w*w
+  return (X,Y,Z)=>{let i=X-x,j=Y-y,h=Z-z,f=clamp((i*u+j*v+h*w)/l,0,1)
+   return Math.sqrt((i-u*f)**2+(j-v*f)**2+(h-w*f)**2)-mix(r,t,f)}
+ }
+ const pairs=parts.map(([a,b],i)=>[seg([i?4:-4,8,0],a,3.5,4.65),seg(a,b,4.45,3.12)])
+ const rows=[[-24,8.4,6.1],[-20,8.6,6.5],[-14,10,7.8],[-6,13,9],[0,14.7,9.5],[6,16,8],[9,14,6],[12,5,4],[15,4,4]]
+ function field(x,y,z){
+  let j=1;while(j<rows.length-1&&rows[j][0]<y)j++
+  let a=rows[j-1],b=rows[j],f=clamp((y-a[0])/(b[0]-a[0]),0,1),w=mix(a[1],b[1],f),h=mix(a[2],b[2],f)
+  let d=Math.max((Math.sqrt((x/w)**2+(z/h)**2)-1)*h,y-15,-24-y)
+  for(const [c,r] of pairs)d=smooth(d,smooth(c(x,y,z),r(x,y,z),1.55),3.4)
+  return d
+ }
+ const step=1.25,dim=[0,1,2],lo=dim.map(i=>Math.floor(Math.min([-19,-26,-12][i],...parts.map(p=>p[1][i]-6))/step)),[nx,ny,nz]=dim.map(i=>Math.ceil(Math.max([19,18,12][i],...parts.map(p=>p[1][i]+6))/step)-lo[i]+1)
+ const ds=[1,nx,nx*ny],N=nx*ny*nz,F=new Float32Array(N),V=[],T=[],offset=Array.from({length:8},(_,i)=>(i&1)+((i>>1)&1)*nx+(i>>2)*nx*ny)
+ for(let z=0,k=0;z<nz;z++)for(let y=0;y<ny;y++)for(let x=0;x<nx;x++,k++)F[k]=field((lo[0]+x)*step,(lo[1]+y)*step,(lo[2]+z)*step)
+ for(let z=0;z<nz-1;z++)for(let y=0;y<ny-1;y++)for(let x=0;x<nx-1;x++){
+  let k=x+y*nx+z*nx*ny,mask=0
+  for(let i=0;i<8;i++)if(F[k+offset[i]]<0)mask|=1<<i
+  if(!mask||mask===255)continue
+  let p=[0,0,0],cnt=0
+  for(let i=0;i<8;i++)for(let j=0;j<3;j++){
+   if(i&(1<<j))continue
+   let a=F[k+offset[i]],b=F[k+offset[i]+ds[j]]
+   if((a<0)===(b<0))continue
+   cnt++;for(let h=0;h<3;h++)p[h]+=h===j?a/(a-b):(i>>h)&1
+  }
+  let point=dim.map(i=>(lo[i]+[x,y,z][i]+p[i]/cnt)*step)
+  let normal=dim.map(i=>{let v=point.slice();v[i]+=.25;let a=field(...v);v[i]-=.5;return a-field(...v)})
+  V[k]=[point,normal]
+  for(let j=0;j<3;j++)if((F[k]<0)!==(F[k+ds[j]]<0)){
+   let a=ds[(j+1)%3],b=ds[(j+2)%3]
+   if(V[k-a]&&V[k-b]&&V[k-a-b])T.push([k,k-a,k-a-b],[k,k-a-b,k-b])
+  }
+ }
+ cacheKey=key;cacheMesh={V,T}
+ }
+ const cols=cacheMesh.V.map(([p,n])=>lit(p,n,suit,shade))
+ for(let tri of cacheMesh.T)faces.push(tri.map(k=>cols[k]))
+}
+function tailMesh(o,hip){
+ const chain=[[0,6,8]],radii=[],frames=[],n=48,L=o.length||126
+ let side=[1,0,0]
+ for(let i=0;i<n;i++){
+  const t=(i+.5)/n
+  const yaw=rad*(o.sweep??68)*Math.sin(Math.PI*.78*t)+rad*(o.curl??25)*Math.sin(2*Math.PI*t)
+  const pitch=rad*Math.min(78,(o.seated?-10:-31)-32*si(Math.PI*t*1.65)+ (o.lift||0)*si(Math.PI*t)+79*Math.pow(t,16))
+  const dir=[si(yaw)*co(pitch),si(pitch),co(yaw)*co(pitch)]
+  chain.push(add(chain[i],mul(norm(lerp([0,0,1],dir,Math.min(1,t*9))),L/n)))
+ }
+ for(let i=0;i<=n;i++){
+  let t=i/n,axis=norm(sub(chain[Math.min(n,i+1)],chain[Math.max(0,i-1)]))
+  side=norm(sub(side,mul(axis,dot(side,axis))))
+  let dorsal=cross(axis,side)
+  frames.push([side,dorsal]);radii.push((8.2-3.8*Math.exp(-t*32))*(1-t)**.87)
+  if(i>=2&&i<43&&i%3===2){
+   const u=add(chain[i],mul(dorsal,radii[i]*.86)),v=add(u,add(mul(dorsal,3.6*(1-t)),mul(axis,2.3*(1-t))))
+   rod(u,v,1.75*(1-t),.05,pearl,plum)
+  }
+ }
+ for(let i=0;i<n;i++)surface(1,18,(u,v)=>{
+  const rim=k=>add(mul(frames[k][0],co(2*Math.PI*v)),mul(frames[k][1],si(2*Math.PI*v)))
+  let h=lerp(rim(i),rim(i+1),u)
+  return [add(lerp(chain[i],chain[i+1],u),mul(h,mix(radii[i],radii[i+1],u))),h]
+ },i>=40?[221,194,255]:bone,boneShade)
+ return {points:chain.map(hip),radii}
+}
+
 function buildRig(options={}){
+ const parts=[],feet=[],groups=[];groups.elbows={}
  const o={...defaults,...options}
  faces=[];skins=[];markers=[];wingData=[];bounds=[]
  // Waist pivot. Torso, arms and every vertex of both wings use this one transform.
  const back=p=>add([0,19,0],rotate(add(p,[0,20,0]),o.twist,o.lean,o.roll))
  transform=back
- profile([[-24,8.4,6.1],[-20,8.6,6.5],[-14,10,7.8],[-6,13,9],[0,14.7,9.5],[6,16,8],[9,14,6],[12,5,4],[15,4,4]])
- if(o.wings)for(const side of [-1,1])makeWing(side,o.open/100,0)
+ if(o.wings)for(const side of [-1,1]){let f=faces.length,k=skins.length;makeWing(side,o.open/100,0);groups.push([side<0?"左翼":"右翼",faces.slice(f).concat(skins.slice(k))])}
  const skeleton=wingData.map(w=>[w.root,w.elbow,w.wrist,...w.rays.flat()].map(back))
  const pivot=[0,18,1]
  const head=p=>back(add(pivot,rotate(sub(p,pivot),o.headYaw,o.headPitch,o.headRoll)))
@@ -208,36 +358,75 @@ function buildRig(options={}){
  profile([[14.6,2,3,-2],[17,5.6,7,-1],[22,7.6,9],[28,8,9],[33,6,7],[36,3,4],[37,.1,.1]],pearl)
  ball([0,22,-9],1.1,gold,plum)
  for(const side of [-1,1])rod([side*1.6,24,-8.9],[side*5.1,24,-7.05],.23,.17,plum,shade)
- const endHead=faces.length
+ const endHead=faces.length;groups.push(["头角",faces.slice(startHead)])
  transform=back
- const arms=[makeArm(-1,o.armL,back),makeArm(1,o.armR,back)]
+ const arms=[makeArm(-1,o.armL,back,true,parts,o),makeArm(1,o.armR,back,true,parts,o)]
+ arms.forEach((a,i)=>{let n=i?"右臂":"左臂";groups.elbows[n]=a.points[1];groups.push([n,faces.slice(i?arms[0].end:endHead,a.end)])})
+ const ts=faces.length
+ torsoMesh(parts)
+ groups.push(["胸肩",faces.slice(ts)])
  const startLower=faces.length
- transform=p=>p
+ const pelvis=p=>add([0,19,0],rotate(sub(p,[0,19,0]),o.py||0,o.pp||0,o.pr||0))
+ const soles=[]
+ transform=pelvis
  // Pelvis stays independent of rib cage twist. Hip centres 92 cm above floor.
  ball([0,18,0],8.6,suit,shade,1,.79)
  profile([[-6,10,7,1],[-2,15,10,1],[4,15.6,10.4,1],[10,12.8,9],[17,9.2,6.9],[21,8.6,6.5]])
- const legs=[]
+ groups.push(["骨盆",faces.slice(startLower)]);const legs=[]
  for(const side of [-1,1]){
-  const controls=(side>0?o.legR:o.legL) || [side>0?o.right:o.left,1,side>0?o.bendR:o.bendL,0,0]
+  const ls=faces.length;const controls=(side>0?o.legR:o.legL) || [side>0?o.right:o.left,1,side>0?o.bendR:o.bendL,0,0]
   limbAngles(controls,[[-40,125],[-20,65],[0,150],[-45,45],[-45,35]])
   const [lift,abduct,kneeBend,yaw,ankleFlex]=controls
   const hip=[side*8,0,0], thigh=p=>add(hip,rotate(p,-side*yaw,lift,side*abduct))
-  transform=thigh
+  transform=p=>pelvis(thigh(p))
   // Constant elliptical cross sections in the femur frame, proximal to distal.
-  profile([[-45,4.6,4.8],[-39,4.9,5.3],[-30,5.9,6.6],[-20,7.1,8.4],[-12,7.9,9.4],[-6,8.1,9.8],[0,7.9,9.1],[5,6.8,7],[8,3,4]],side>0?[148,220,211]:[191,183,245])
+  profile([[-45,4.6,4.8],[-39,4.9,5.3],[-30,5.9,6.6],[-20,7.1,8.4],[-12,7.8,9.4],[-6,7.83,9.8],[0,7.8,9.1],[5,6.8,7],[8,3,4]],side>0?[148,220,211]:[191,183,245])
   const knee=thigh([0,-44,0]), shin=p=>add(knee,rotate(p,-side*yaw,lift-kneeBend,side*abduct))
-  transform=shin
+  transform=p=>pelvis(shin(p))
   ball([0,0,0],4.8,pearl,shade)
   profile([[-42,2.9,3],[-36,2.7,3.4],[-26,4,4.9,1],[-16,5.8,6.4,1.6],[-10,5.4,5.5,1],[-4,4.2,4.6],[0,4.5,4.5]],pearl)
   const ankle=shin([0,-42,0])
-  transform=p=>add(ankle,rotate(p,-side*yaw,lift-kneeBend+ankleFlex,side*abduct))
+  transform=p=>pelvis(add(ankle,rotate(p,-side*yaw,lift-kneeBend+ankleFlex,side*abduct)))
   ball([0,0,0],2.9,pearl,shade)
-  profile([[-6,4.2,11.5,-7],[-3,4.4,11.8,-7],[0,3.3,6,-2],[2,2.7,3]],suit)
-  legs.push([hip,knee,ankle,transform([0,-3,-18.8])])
+ const fs0=faces.length,ang=(o.toes||0)*rad
+ ball([0,-3,0],3,suit,shade,1.08,1.48)
+ ball([0,-2.9,-6.3],2.65,suit,shade,1.31,2.9)
+ ball([0,-3.9,-12.4],2.1,suit,shade,2.17,1.86)
+ let pts=[[-1.6,-6,1.7],[1.6,-6,1.7],[-3.55,-6,-12.4],[3.55,-6,-12.4]]
+ for(let i=0;i<5;i++){
+ const x=side*[-3.27,-1.27,.52,2.13,3.54][i],r=[1.08,.91,.84,.74,.65][i],l=[3.6,3.7,3.25,2.85,2.28][i]
+ let a=[x,-6+r,-14.5+.18*i],b=add(a,[0,l*si(ang),-l*co(ang)])
+ ball(a,r,pearl,shade);rod(a,b,r,r,pearl,shade);ball(b,r,pearl,shade)
+ pts.push([x,b[1]-r,b[2]])
  }
+ soles.push(pts.map(transform));feet.push([fs0,faces.length])
+  groups.push([side<0?"左腿":"右腿",faces.slice(ls)]);legs.push([pelvis(hip),pelvis(knee),pelvis(ankle),transform([0,-3,-18.8])])
+ }
+ transform=pelvis
+ const tt=faces.length;const tail=o.tail===false?null:tailMesh(o,pelvis)
+ if(tail)groups.push(["尾",faces.slice(tt)])
+ const seat=pelvis([0,-9.8,0]),floor=o.seated?-48:-92
+ const gaps=soles.map(s=>Math.min(...s.map(p=>p[1]))-floor)
+ transform=p=>p
+ if(o.support){
+  const bar=(x,y,z,w,d,c)=>{for(let a of [-1,1]){
+   rod([x-w,y,z+a*d],[x+w,y,z+a*d],.32,.32,c,shade)
+   rod([x+a*w,y,z-d],[x+a*w,y,z+d],.32,.32,c,shade)}}
+  if(o.seated)bar(0,-9.8,-11,18,16,gold)
+  for(let i=0;i<2;i++){let [x,y,z]=lerp(soles[i][0],soles[i][3],.5);bar(x,floor,z,6,13,Math.abs(gaps[i])<.4?teal:gold)}
+ }
+ const report=assess({arms,legs,tail,soles,back,head,pelvis,skeleton},o)
+ report.hits=o.detect?collision(groups):[]
+ if(o.support){
+ let {com:[x,y,z],hull:h,margin:m}=report,ink=m!=null&&m>=0?teal:[255,95,95]
+ h.forEach(([x,z],i)=>{let [u,v]=h[(i+1)%h.length];rod([x,floor,z],[u,floor,v],.45,.45,ink,shade)})
+ ball([x,floor+.5,z],1.65,ink,shade)
+ for(let j=0;j<10;j++)ball([x,floor+1+j*(y-floor)/10,z],.51,ink,shade)
+ }
+ if(o.support)for(let [n,p] of report.hits)ball(p,2.2,[255,55,61],[173,22,63])
  // Fit using the same perspective projection for every surface.
  for(const triangles of [faces,skins])for(const tri of triangles)for(const vertex of tri)bounds.push(vertex[0])
- return {skeleton,legs,arms,back,head,horns,startHead,endHead,startLower}
+ return {report,feet,skeleton,legs,arms,pelvis,tail,gaps,seat,soles,back,head,horns,startHead,endHead,startLower}
 }
 function render(options,W=900,H=1080){
  const o={...defaults,...options}
@@ -252,14 +441,14 @@ function render(options,W=900,H=1080){
   const q=D/(D-depth)
   return [a*q,(b*si(pitch)-c*co(pitch))*q,depth,q]
  }
- const opaque=o.close?faces.slice(rig.startHead,rig.endHead):o.lowerBody?faces.slice(rig.startLower):o.upperBody?faces.slice(0,rig.startLower):faces
- const frame=o.close||o.upperBody||o.lowerBody?[...opaque,...(o.close||o.lowerBody?[]:skins)].flatMap(f=>f.map(v=>v[0])):bounds
+ const detail=o.detail,idx=detail==="左手"||detail==="左脚"?0:1,arm=rig.arms[idx];if(o.callback)o.callback(rig);const opaque=detail?faces.slice(...(detail.endsWith("手")?[arm.start,arm.end]:rig.feet[idx])):o.close?faces.slice(rig.startHead,rig.endHead):o.lowerBody?faces.slice(rig.startLower):o.upperBody?faces.slice(0,rig.startLower):faces
+ const frame=detail?opaque.flatMap(f=>f.map(v=>v[0])):o.close||o.upperBody||o.lowerBody?[...opaque,...(o.close||o.lowerBody?[]:skins)].flatMap(f=>f.map(v=>v[0])):bounds
  const raw=frame.map(cam),xs=raw.map(x=>x[0]),ys=raw.map(x=>x[1])
  const l=xs.reduce((a,v)=>Math.min(a,v),Infinity),r=xs.reduce((a,v)=>Math.max(a,v),-Infinity),u=ys.reduce((a,v)=>Math.min(a,v),Infinity),b=ys.reduce((a,v)=>Math.max(a,v),-Infinity)
- const S=Math.min(.83*W/(r-l),.79*H/(b-u))
+ const S=.88*Math.min(W/(r-l),H/(b-u))
  function project(p){
    const [x,y,z,q]=cam(p)
-   return [W*.5+(x-(l+r)*.5)*S,H*.5+(y-(u+b)*.5)*S,z,q]
+   return [W*.5+(x-(l+r)/2)*S,H*.5+(y-(u+b)/2)*S,z,q]
  }
  const img={data:new Uint8ClampedArray(W*H*4)},pix=img.data
  const depth=new Float32Array(W*H).fill(-1e6),surfaceZ=new Float32Array(W*H).fill(-1e6),temp=new Uint8ClampedArray(W*H*4)
@@ -289,7 +478,7 @@ function render(options,W=900,H=1080){
  }
  // Isolate the local detail from foreground limbs and membranes.
  fill(opaque,depth,pix,false)
- if(!o.close&&!o.lowerBody)fill(skins,surfaceZ,temp,true)
+ if(!detail&&!o.close&&!o.lowerBody)fill(skins,surfaceZ,temp,true)
  for(let i=W;i<W*H-W;i++){
   const k=i*4
   if(depth[i]>-1e5){
@@ -309,5 +498,11 @@ function render(options,W=900,H=1080){
 }
 if(typeof module!=='undefined'){
  module.exports={buildRig,render,defaults,armPresets,ARM_REST,LEG_REST}
- if(require.main===module)process.stdout.write(Buffer.from(render(JSON.parse(process.argv[2]))))
+ if(require.main===module){
+  const options=JSON.parse(process.argv[2])
+  if(options.detect)options.callback=r=>process.stderr.write(JSON.stringify({
+   ...r.report,gaps:r.gaps,tailMin:r.tail?Math.min(...r.tail.points.map((p,i)=>p[1]-r.tail.radii[i]+(options.seated?48:92))):null
+  }))
+  process.stdout.write(Buffer.from(render(options)))
+ }
 }

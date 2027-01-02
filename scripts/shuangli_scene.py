@@ -233,7 +233,7 @@ AZIMUTH = {"正面": 180, "斜前": 150, "左侧": -90, "右侧": 90, "侧身": 
 ARM_POSES = {
     "自然": ([17,90,8,90,0,0], [17,90,8,90,0,0]),
     "伸懒腰": ([150,76,20,15,28,-12], [150,76,20,15,28,-12]),
-    "拥抱": ([75,40,85,90,15,0], [75,40,85,90,15,0]),
+    "拥抱": ([75,55,70,90,15,0], [75,55,70,90,15,0]),
     "右手招手": ([98,88,88,4,15,7], [17,90,8,90,0,0]),
     "左手招手": ([17,90,8,90,0,0], [98,88,88,4,15,7]),
 }
@@ -250,6 +250,8 @@ def limb_controls(name, values, limits):
     return list(values)
 
 
+HANDS = ("自然", "伸展", "握拳", "牵手", "持剑")
+
 def rig_options(args, wings):
     """显式角度优先，未给出动作时只提供中立校准姿势。"""
     scene = args.scene
@@ -259,6 +261,18 @@ def rig_options(args, wings):
                distance=220 if low else 260, wings=wings)
     # Angles are relative to the torso. The back-three-quarter preset looks over the shoulder.
     opt.update(headYaw=-60 if args.view == "回眸" else 0, headPitch=0, headRoll=0)
+    seated = args.support == "坐姿" or (args.support == "自动" and bool(re.search("坐姿|坐在|坐于|坐着|坐到", scene)))
+    if seated:
+        opt.update(right=90, left=90, bendR=90, bendL=90)
+    opt.update(seated=seated, supportMode="坐姿" if seated else args.support)
+    opt["py"], opt["pp"], opt["pr"] = limb_controls("骨盆", args.pelvis, [(-45,45),(-30,30),(-30,30)])
+    opt["sweep"], opt["curl"], opt["lift"], opt["length"] = limb_controls(
+        "龙尾", args.tail_rig, [(-110,110),(-60,60),(-10,30),(100,155)])
+    opt["wm"], opt["tm"] = limb_controls("翼尾权重", args.mass, [(0,8),(0,15)])
+    opt["toes"], = limb_controls("脚趾", [args.toes], [(0,45)])
+    for side, key, manual in (("右","gr",args.hand_right),("左","gl",args.hand_left)):
+        gesture = manual or next((g for g in HANDS[1:] if side+"手"+g in scene), "自然")
+        opt[key] = HANDS.index(gesture)
     for side, hip, knee in (("右", "right", "bendR"), ("左", "left", "bendL")):
         if re.search(f"抬起?{side}(膝|腿)|{side}(膝|腿)抬起", scene):
             opt[hip], opt[knee] = 80, 65
@@ -286,7 +300,7 @@ def rig_options(args, wings):
     opt["armL"] = limb_controls("左臂", args.arm_left or rest_l, ARM_LIMITS)
     for side, key, hip, knee, override in (("右", "legR", "right", "bendR", args.leg_right),
                                            ("左", "legL", "left", "bendL", args.leg_left)):
-        opt[key] = limb_controls(side + "腿", override or [opt[hip],1,opt[knee],0,0], LEG_LIMITS)
+        opt[key] = limb_controls(side + "腿", override or [opt[hip],1 if args.legs else 0,opt[knee],0,0], LEG_LIMITS)
         opt[hip], opt[knee] = opt[key][0], opt[key][2]
     opt["armPose"] = arm_pose
     return opt
@@ -303,10 +317,12 @@ def write_reference(path, options):
     width, height = 900, 1080
     runner = Path(__file__).with_name("shuangli_rig.js")
     try:
-        raw = subprocess.run(["node", str(runner), json.dumps(options)], capture_output=True,
-                             check=True, timeout=30).stdout
+        proc = subprocess.run(["node", str(runner), json.dumps(options)], capture_output=True,
+                             check=True, timeout=30)
+        raw = proc.stdout
     except (subprocess.SubprocessError, OSError) as exc:
         raise ValueError("结构渲染未完成，请核对 Node.js 18+、脚本和镜头距离") from exc
+    report = json.loads(proc.stderr) if options.get("detect") else None
     stride = width * 4
     if len(raw) != height * stride or not any(raw[3::4]):
         raise ValueError("结构图像素不完整")
@@ -319,6 +335,24 @@ def write_reference(path, options):
     with path.open("xb") as f:
         f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
                 + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    return report
+
+
+def pose_review(report, opt):
+    notes = []
+    if not report:
+        return notes
+    hits = [name for name, _ in report["hits"]]
+    notes.append("模型相交提示：" + ("、".join(hits) + "。分清接触和穿模，异常先调姿重跑。" if hits else "已检组间未见相交，仍核同组、衣物及道具。"))
+    if not opt["upperBody"] and opt["supportMode"] != "非地面":
+        l, r = report["gaps"]
+        m = report["margin"]
+        state = ("穿地" if min(l,r) < -.4 else "支撑点不足" if m is None else
+                 f"投影越界 {-m:.2f} cm" if m < 0 else f"投影余量 {m:.2f} cm")
+        notes.append(f"静态估算（厘米）：足底距地左 {l:.2f}、右 {r:.2f}，{state}。按鞋跟、坐具及真实支撑点复核。")
+        if report["tailMin"] is not None and report["tailMin"] < -.4:
+            notes.append("尾身包络可能穿地，核实尾弧。")
+    return notes
 
 
 def build(args, root=ROOT):
@@ -597,14 +631,16 @@ def build(args, root=ROOT):
         options["open"] = (100 if args.outfit == "解放态" else
                            presets["半展开"] if args.wing_pose == "激动" else
                            presets.get(args.wing_pose, presets["日常微收"]))
-    arms_visible = not portrait or bool(args.arm_right or args.arm_left or options["armPose"] != "自然")
+    options["tail"] = tail
+    arms_visible = not portrait or bool(options["gr"] or options["gl"] or args.arm_right or args.arm_left or options["armPose"] != "自然")
     body_frame = wings or not portrait or arms_visible
     options["close"] = not body_frame
     options["upperBody"] = (upper or portrait) and body_frame
     if arms_visible:
         lines.append("按同机位四肢结构定肩、肘、腕和手掌朝向，两臂分别追溯至同侧肩关节。"
                      "上臂、前臂和手掌段长度固定，肘仅在选定的弯曲平面屈伸，前臂转动与腕弯分别处理。"
-                     "抬臂不带动翼根，不反折肘腕或画成软管。手掌与拇指示意只用于朝向，具体五指、接触与衣褶按动作绘制。")
+                     "抬臂不带动翼根，不反折肘腕或画成软管。肩带随抬臂联动，五指按同机位关节弯向和掌面绘制，核实接触与衣褶。")
+        lines.append(f"手势参考：本人右手{HANDS[options['gr']]}，左手{HANDS[options['gl']]}。以当次动作和遮挡为准。")
         checks.insert(0, "核手臂链条：从肩到肘再到腕，按同机位图检查上臂、前臂比例与肘腕方向；逐手检查五指与接触。")
     if full or (not portrait and not upper):
         lines.append("腿部按同机位髋、膝、踝和脚掌结构，髋外展与旋转带动同侧腿，膝屈伸不改变股骨或胫骨长度；"
@@ -612,6 +648,7 @@ def build(args, root=ROOT):
         checks.insert(0, "核髋膝踝的同侧归属、股骨与胫骨长度、足尖方向及支撑面；遮挡部分不补画。")
     lines.append("霜璃双角固定于头部，沿头部中线镜像，角根间距、曲线长度、弧度和分节固定。"
                  "依头部姿态和透视投影，允许远角缩短与角尖自然高低差，不单独拉伸或强行对齐。")
+    diagnostics = None
     package = {}
     if not debug:
         required = ["耳根上缘", "耳尖略高", "双角固定于头部", "角尖自然高低差"]
@@ -638,13 +675,19 @@ def build(args, root=ROOT):
         target = args.rig_out or (folder / "pose.png" if folder else None)
         if target:
             start = len(references)
-            write_reference(target, options)
+            diagnostics = write_reference(target, dict(options, detect=body_frame))
+            checks[:0] = pose_review(diagnostics, options)
             if body_frame:
                 ref("同机位结构草模，核胸廓、双角与可见翼架及四肢透视", target.resolve())
                 if folder and arms_visible and not options["upperBody"]:
                     arm_detail = folder / "arms.png"
                     write_reference(arm_detail, dict(options, upperBody=True))
                     ref("同机位上肢近景，核肩肘腕和手掌朝向", arm_detail.resolve())
+                for key, side in (("gr","右手"),("gl","左手")):
+                    if folder and options[key]:
+                        hand = folder / (key + ".png")
+                        write_reference(hand, dict(options, detail=side))
+                        ref("同机位五指近景：" + side, hand.resolve())
                 if folder and (full or (not portrait and not upper)):
                     leg_detail = folder / "legs.png"
                     write_reference(leg_detail, dict(options, upperBody=False, lowerBody=True))
@@ -657,7 +700,7 @@ def build(args, root=ROOT):
             if folder or not body_frame:
                 ref("龙角近景，仅核头部朝向、双角形状与投影", detail.resolve())
             lines.append("只取结构图中可见部位的姿态。龙角近景仅作几何参考，"
-                         "不照搬示意头脸、方向标记、块状手型、配色或裁切，保留人物定稿和指定取景。")
+                         "不照搬示意头脸、方向标记、手足几何外形、配色或裁切，保留人物定稿和指定取景。")
             if arms_visible:
                 lines.append("同机位上肢结构用于校准关节和前后遮挡；若自动预设与当次动作不符，出图前按动作显式调整关节。"
                              "不照搬示意手掌形状，人物的五指、关节细节及衣袖按真实形体绘制。")
@@ -683,7 +726,7 @@ def build(args, root=ROOT):
         raise
     return {
         **package,
-        "rig": options,
+        "rig": options, "pose_diagnostics": diagnostics,
         "selected": dict(sorted(selected.items())), "prompt": "\n".join(lines),
         "references": references,
         "detail_options": extra,
@@ -730,6 +773,13 @@ def parse(argv=None):
     p.add_argument("--torso", type=float, nargs=3, metavar=("扭转", "后仰", "侧倾"))
     p.add_argument("--legs", type=float, nargs=4, metavar=("右髋", "右膝", "左髋", "左膝"))
     p.add_argument("--camera", type=float, nargs=3, metavar=("方位", "仰角", "距离"))
+    p.add_argument("--support", choices=("自动","站姿","坐姿","非地面"), default="自动")
+    p.add_argument("--pelvis", type=float, nargs=3, default=[0,0,0])
+    p.add_argument("--tail-rig", type=float, nargs=4, default=[68,25,0,126])
+    p.add_argument("--mass", type=float, nargs=2, default=[2,5])
+    p.add_argument("--toes", type=float, default=0)
+    p.add_argument("--hand-right", choices=HANDS)
+    p.add_argument("--hand-left", choices=HANDS)
     return p.parse_args(argv)
 
 

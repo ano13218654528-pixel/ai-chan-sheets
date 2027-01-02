@@ -618,7 +618,10 @@ for(const [a,b] of Object.values(armPresets)){
  for(const [s,arm] of r.arms.entries()){
   const [shoulder,elbow,wrist,tip]=arm.points
   near(dist(shoulder,elbow),27);near(dist(elbow,wrist),24);near(dist(wrist,tip),15.5)
-  near(dist(shoulder,base.arms[s].points[0]),0)
+  assert(dist(shoulder,base.arms[s].points[0])<4.6)
+  if([a,b][s?0:1][0]>120)assert(shoulder[1]>base.arms[s].points[0][1])
+  assert.equal(arm.fingers.length,5)
+  assert(arm.fingers.every(f=>f.length===4))
  }
  if(JSON.stringify(a)===JSON.stringify(b))
   r.arms[0].points.forEach((p,j)=>near(dist(mirror(p),r.arms[1].points[j]),0))
@@ -688,3 +691,40 @@ for(const open of [0,44,70,100]){
             self.assertIn("未传图", result["status"])
             with self.assertRaises(FileExistsError):
                 plan("--rig-out", str(target))
+
+    def test_full_rig_controls(self):
+        r = plan("--scene", "坐在床边右手握拳", "--hand-left", "持剑",
+                 "--tail-rig", "-90", "12", "8", "132", "--pelvis", "5", "6", "7")["rig"]
+        self.assertTrue(r["seated"])
+        self.assertEqual(r["legL"], [90, 0, 90, 0, 0])
+        self.assertEqual([r[k] for k in ("gr","gl","py","pp","pr","sweep","length")],
+                         [2,4,5,6,7,-90,132])
+        self.assertFalse(plan("--tail", "画外")["rig"]["tail"])
+        for args in [("--toes", "80"), ("--mass","-1","5"), ("--pelvis","0","0","nan"),
+                     ("--tail-rig","0","0","0","0")]:
+            with self.assertRaises(ValueError):
+                plan(*args)
+
+    @unittest.skipUnless(shutil.which("node"), "需要 Node.js")
+    def test_full_rig_geometry(self):
+        import subprocess
+        subprocess.run(["node", "-e", """
+const {buildRig,render}=require('./scripts/shuangli_rig.js')
+const assert=require('node:assert/strict')
+const straight=[0,0,0,0,0],opt={legL:straight,legR:straight,detect:true}
+const a=buildRig(opt),b=buildRig({...opt,legR:[80,12,65,7,-12],gr:2})
+assert(a.report.margin>0 && b.report.margin<0)
+assert.deepEqual(a.report.hits,[])
+assert.deepEqual(a.gaps,[0,0])
+assert(a.soles.every(s=>s.length===9))
+assert.notDeepEqual(a.arms[1].fingers,b.arms[1].fingers)
+assert.deepEqual(a.arms[0].fingers,b.arms[0].fingers)
+const c=buildRig({...opt,py:25,armR:[57,15,110,70,0,0],armL:[47,15,108,83,0,0]})
+assert(c.report.hits.some(([n])=>n==='左臂·右臂'))
+assert.deepEqual(c.tail.points[0],c.pelvis([0,6,8]))
+assert.deepEqual(c.skeleton,a.skeleton)
+assert.equal(c.tail.points.length,49)
+c.tail.points.slice(1).forEach((p,i)=>assert(Math.abs(Math.hypot(...p.map((v,j)=>v-c.tail.points[i][j]))-126/48)<1e-8))
+const pose={armR:[57,15,110,70,0,0],armL:[47,15,108,83,0,0]}
+assert.deepEqual(render(pose,160,180),render({...pose,detect:true},160,180))
+"""],check=True,timeout=60)
