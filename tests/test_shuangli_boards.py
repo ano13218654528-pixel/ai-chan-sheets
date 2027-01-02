@@ -92,6 +92,26 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(len(cells), 1)
         self.assertIn("龙角近景", cells[0]["role"])
 
+    @unittest.skipUnless(shutil.which("node"), "需要 Node.js")
+    def test_full_pose_has_limb_details_in_same_five_slots(self):
+        self.args.remove("--upper-only")
+        i = self.args.index("--frame")
+        self.args[i+1] = "全身"
+        extras = ["--arm-pose", "伸懒腰", "--leg-right", "55", "12", "40", "8", "-12"]
+        draft = scene.build(scene.parse(["--debug-plan", *self.args[:-2], *extras]), root=self.root)
+        for n, ref in enumerate(draft["references"], 1):
+            p = self.root / ref["path"]
+            if not p.exists():
+                p.parent.mkdir(parents=True, exist_ok=True)
+                boards.convert("-size", "64x64", f"xc:rgb(35,{(n*13)%255},180)", "PNG:" + str(p))
+        result = self.run_plan(*extras)
+        self.assertEqual(len(result["input_slots"]), 5)
+        cells = result["boards"]["structure"]["cells"]
+        for name in ("pose.png", "arms.png", "legs.png", "horns.png"):
+            self.assertEqual(sum(Path(c["source"]).name == name for c in cells), 1)
+            self.assertTrue((Path(result["output_dir"]) / name).is_file())
+        self.assertIn("踝屈伸独立于膝", result["prompt"])
+
     def test_debug_and_preflight_are_exclusive(self):
         with self.assertRaisesRegex(ValueError, "调试模式"):
             self.run_plan("--debug-plan")
