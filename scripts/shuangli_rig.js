@@ -117,7 +117,17 @@ function rotate(p,yaw,pitch,roll){
  const x=p[0]*co(c)-v*si(c),y=p[0]*si(c)+v*co(c)
  return [x*co(a)+z*si(a),y,z*co(a)-x*si(a)]
 }
-const defaults={headYaw:0,headPitch:0,headRoll:0,twist:0,lean:0,roll:0,right:0,left:0,bendR:0,bendL:0,az:180,el:0,distance:260,open:44,wings:true}
+// Arm: lift from hanging arm, plane (0 forward, 90 outward), elbow bend,
+ // bend-plane rotation, forearm rotation, wrist flex. Leg: hip flex, abduction,
+ // knee flex, outward twist, ankle flex. All are local degrees.
+const ARM_REST=[17,90,8,90,0,0], LEG_REST=[0,1,0,0,0]
+const armPresets={
+ neutral:[ARM_REST,ARM_REST],
+ stretch:[[150,76,20,15,28,-12],[150,76,20,15,28,-12]],
+ hug:[[75,40,85,90,15,0],[75,40,85,90,15,0]],
+ wave:[[98,88,88,4,15,7],ARM_REST]
+}
+const defaults={armR:ARM_REST,armL:ARM_REST,legR:null,legL:null,headYaw:0,headPitch:0,headRoll:0,twist:0,lean:0,roll:0,right:0,left:0,bendR:0,bendL:0,az:180,el:0,distance:260,open:44,wings:true}
 const suit=[189,184,224],shade=[69,61,115],pearl=[246,241,252]
 function profile(rows,light=suit){
  loft(rows.map(([y,w,d,z=0])=>[0,y,z,w,d]),light,shade)
@@ -144,6 +154,43 @@ function makeHorns(head){
  }
  return curves
 }
+// Orthonormal limb frame; each link has a fixed length. No IK or finger articulation.
+function limbAngles(values,limits){
+ if(!Array.isArray(values)||values.length!==limits.length||
+    values.some((v,i)=>!Number.isFinite(v)||v<limits[i][0]||v>limits[i][1]))
+  throw Error("四肢关节参数超出范围")
+ return values.map(v=>v*rad)
+}
+function makeArm(side,values,back){
+ const [e,p,b,t,r,w]=limbAngles(values,[[0,175],[-90,180],[0,145],[-180,180],[-90,90],[-60,60]])
+ const A=[side*15,5,0]
+ const upper=[side*si(e)*si(p),-co(e),-si(e)*co(p)]
+ const tangent=[side*co(e)*si(p),si(e),-co(e)*co(p)]
+ // Mirroring is anatomical; positive axial rotation turns the elbow bend towards the front.
+ const bend=add(mul(tangent,co(t)),mul(cross(upper,tangent),-side*si(t)))
+ const B=add(A,mul(upper,27))
+ const lower=add(mul(upper,co(b)),mul(bend,si(b)))
+ const flex=add(mul(upper,-si(b)),mul(bend,co(b)))
+ const C=add(B,mul(lower,24))
+ const palmBend=add(mul(flex,co(r)),mul(cross(lower,flex),-side*si(r)))
+ const hand=add(mul(lower,co(w)),mul(palmBend,si(w)))
+ const pad=add(mul(lower,-si(w)),mul(palmBend,co(w)))
+ const wide=mul(cross(hand,pad),side)
+ const D=add(C,mul(hand,15.5))
+ ball(A,4.6,suit,shade);rod(A,B,4.5,3.1,suit,shade);ball(B,3.15,suit,shade)
+ rod(B,C,3.1,2.1,pearl,shade);ball(C,2.1,pearl,shade)
+ // A simple palm/finger envelope plus thumb direction, not a finger rig.
+ const mid=add(C,mul(hand,7.75))
+ surface(9,14,(u,v)=>{
+  const a=Math.PI*(u-.5),q=v*2*Math.PI
+  const x=add(mul(wide,co(a)*co(q)),mul(pad,co(a)*si(q)))
+  return [add(mid,add(mul(hand,7.75*si(a)),add(mul(wide,3.45*co(a)*co(q)),mul(pad,1.65*co(a)*si(q))))),add(mul(hand,si(a)),x)]
+ },pearl,shade)
+ const thumb=add(add(C,mul(hand,4.8)),mul(wide,2.3))
+ const thumbTip=add(add(C,mul(hand,9.7)),mul(wide,4.25))
+ rod(thumb,thumbTip,1.25,.65,pearl,shade);ball(thumbTip,.65,pearl,shade)
+ return {points:[A,B,C,D].map(back), palm:back(add(C,mul(pad,4))), thumb:back(thumbTip)}
+}
 function buildRig(options={}){
  const o={...defaults,...options}
  faces=[];skins=[];markers=[];wingData=[];bounds=[]
@@ -163,32 +210,34 @@ function buildRig(options={}){
  for(const side of [-1,1])rod([side*1.6,24,-8.9],[side*5.1,24,-7.05],.23,.17,plum,shade)
  const endHead=faces.length
  transform=back
- for(const side of [-1,1]){
-  let a=[side*15,5,0],b=[side*23,-21,-2],c=[side*28,-44,-9]
-  ball(a,4.6,suit,shade);rod(a,b,4.6,3.1,suit,shade);ball(b,3.1,suit,shade)
-  rod(b,c,3.1,2.1,pearl,shade);rod(c,add(c,[side,-6,-1]),2.1,2.4,pearl,shade);ball(add(c,[side,-6,-1]),2.4,pearl,shade)
- }
+ const arms=[makeArm(-1,o.armL,back),makeArm(1,o.armR,back)]
+ const startLower=faces.length
  transform=p=>p
  // Pelvis stays independent of rib cage twist. Hip centres 92 cm above floor.
  ball([0,18,0],8.6,suit,shade,1,.79)
  profile([[-6,10,7,1],[-2,15,10,1],[4,15.6,10.4,1],[10,12.8,9],[17,9.2,6.9],[21,8.6,6.5]])
  const legs=[]
  for(const side of [-1,1]){
-  const lift=side>0?o.right:o.left, kneeBend=side>0?o.bendR:o.bendL
-  const hip=[side*8,0,0], thigh=p=>add(hip,rotate(p,0,lift,side*1))
+  const controls=(side>0?o.legR:o.legL) || [side>0?o.right:o.left,1,side>0?o.bendR:o.bendL,0,0]
+  limbAngles(controls,[[-40,125],[-20,65],[0,150],[-45,45],[-45,35]])
+  const [lift,abduct,kneeBend,yaw,ankleFlex]=controls
+  const hip=[side*8,0,0], thigh=p=>add(hip,rotate(p,-side*yaw,lift,side*abduct))
   transform=thigh
   // Constant elliptical cross sections in the femur frame, proximal to distal.
   profile([[-45,4.6,4.8],[-39,4.9,5.3],[-30,5.9,6.6],[-20,7.1,8.4],[-12,7.9,9.4],[-6,8.1,9.8],[0,7.9,9.1],[5,6.8,7],[8,3,4]],side>0?[148,220,211]:[191,183,245])
-  const knee=thigh([0,-44,0]), shin=p=>add(knee,rotate(p,0,lift-kneeBend,side*1))
+  const knee=thigh([0,-44,0]), shin=p=>add(knee,rotate(p,-side*yaw,lift-kneeBend,side*abduct))
   transform=shin
   ball([0,0,0],4.8,pearl,shade)
   profile([[-42,2.9,3],[-36,2.7,3.4],[-26,4,4.9,1],[-16,5.8,6.4,1.6],[-10,5.4,5.5,1],[-4,4.2,4.6],[0,4.5,4.5]],pearl)
-  profile([[-48,4.2,11.5,-7],[-45,4.4,11.8,-7],[-42,3.3,6,-2],[-40,2.7,3]],suit)
-  legs.push([hip,knee,shin([0,-42,0])])
+  const ankle=shin([0,-42,0])
+  transform=p=>add(ankle,rotate(p,-side*yaw,lift-kneeBend+ankleFlex,side*abduct))
+  ball([0,0,0],2.9,pearl,shade)
+  profile([[-6,4.2,11.5,-7],[-3,4.4,11.8,-7],[0,3.3,6,-2],[2,2.7,3]],suit)
+  legs.push([hip,knee,ankle,transform([0,-3,-18.8])])
  }
  // Fit using the same perspective projection for every surface.
  for(const triangles of [faces,skins])for(const tri of triangles)for(const vertex of tri)bounds.push(vertex[0])
- return {skeleton,legs,back,head,horns,startHead,endHead}
+ return {skeleton,legs,arms,back,head,horns,startHead,endHead,startLower}
 }
 function render(options,W=900,H=1080){
  const o={...defaults,...options}
@@ -203,9 +252,10 @@ function render(options,W=900,H=1080){
   const q=D/(D-depth)
   return [a*q,(b*si(pitch)-c*co(pitch))*q,depth,q]
  }
- const frame=o.close?faces.slice(rig.startHead,rig.endHead).flatMap(f=>f.map(v=>v[0])):bounds
+ const opaque=o.close?faces.slice(rig.startHead,rig.endHead):o.lowerBody?faces.slice(rig.startLower):o.upperBody?faces.slice(0,rig.startLower):faces
+ const frame=o.close||o.upperBody||o.lowerBody?[...opaque,...(o.close||o.lowerBody?[]:skins)].flatMap(f=>f.map(v=>v[0])):bounds
  const raw=frame.map(cam),xs=raw.map(x=>x[0]),ys=raw.map(x=>x[1])
- const l=Math.min(...xs),r=Math.max(...xs),u=Math.min(...ys),b=Math.max(...ys)
+ const l=xs.reduce((a,v)=>Math.min(a,v),Infinity),r=xs.reduce((a,v)=>Math.max(a,v),-Infinity),u=ys.reduce((a,v)=>Math.min(a,v),Infinity),b=ys.reduce((a,v)=>Math.max(a,v),-Infinity)
  const S=Math.min(.83*W/(r-l),.79*H/(b-u))
  function project(p){
    const [x,y,z,q]=cam(p)
@@ -238,8 +288,8 @@ function render(options,W=900,H=1080){
   }
  }
  // Isolate the local detail from foreground limbs and membranes.
- fill(o.close ? faces.slice(rig.startHead,rig.endHead) : faces,depth,pix,false)
- if(!o.close)fill(skins,surfaceZ,temp,true)
+ fill(opaque,depth,pix,false)
+ if(!o.close&&!o.lowerBody)fill(skins,surfaceZ,temp,true)
  for(let i=W;i<W*H-W;i++){
   const k=i*4
   if(depth[i]>-1e5){
@@ -258,6 +308,6 @@ function render(options,W=900,H=1080){
  return pix
 }
 if(typeof module!=='undefined'){
- module.exports={buildRig,render,defaults}
+ module.exports={buildRig,render,defaults,armPresets,ARM_REST,LEG_REST}
  if(require.main===module)process.stdout.write(Buffer.from(render(JSON.parse(process.argv[2]))))
 }
