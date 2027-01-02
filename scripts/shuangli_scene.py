@@ -230,6 +230,26 @@ AZIMUTH = {"正面": 180, "斜前": 150, "左侧": -90, "右侧": 90, "侧身": 
            "背面": 0, "斜后": 35, "回眸": 35}
 
 
+ARM_POSES = {
+    "自然": ([17,90,8,90,0,0], [17,90,8,90,0,0]),
+    "伸懒腰": ([150,76,20,15,28,-12], [150,76,20,15,28,-12]),
+    "拥抱": ([75,40,85,90,15,0], [75,40,85,90,15,0]),
+    "右手招手": ([98,88,88,4,15,7], [17,90,8,90,0,0]),
+    "左手招手": ([17,90,8,90,0,0], [98,88,88,4,15,7]),
+}
+ARM_LIMITS = [(0,175),(-90,180),(0,145),(-180,180),(-90,90),(-60,60)]
+LEG_LIMITS = [(-40,125),(-20,65),(0,150),(-45,45),(-45,35)]
+
+
+def limb_controls(name, values, limits):
+    if len(values) != len(limits):
+        raise ValueError(f"{name} 关节参数数量错误")
+    for value, (lo, hi) in zip(values, limits):
+        if not lo <= value <= hi:
+            raise ValueError(f"{name} 超出关节范围 [{lo}, {hi}]")
+    return list(values)
+
+
 def rig_options(args, wings):
     """显式角度优先，未给出动作时只提供中立校准姿势。"""
     scene = args.scene
@@ -257,6 +277,18 @@ def rig_options(args, wings):
             if not minimum <= value <= limit:
                 raise ValueError(f"{name} 超出范围 [{minimum}, {limit}]")
             opt[name] = value
+    arm_pose = args.arm_pose
+    if arm_pose == "自动":
+        arm_pose = ("伸懒腰" if "伸懒腰" in scene else "拥抱" if "拥抱" in scene else
+                    "左手招手" if "左手招手" in scene else "右手招手" if "招手" in scene else "自然")
+    rest_r, rest_l = ARM_POSES[arm_pose]
+    opt["armR"] = limb_controls("右臂", args.arm_right or rest_r, ARM_LIMITS)
+    opt["armL"] = limb_controls("左臂", args.arm_left or rest_l, ARM_LIMITS)
+    for side, key, hip, knee, override in (("右", "legR", "right", "bendR", args.leg_right),
+                                           ("左", "legL", "left", "bendL", args.leg_left)):
+        opt[key] = limb_controls(side + "腿", override or [opt[hip],1,opt[knee],0,0], LEG_LIMITS)
+        opt[hip], opt[knee] = opt[key][0], opt[key][2]
+    opt["armPose"] = arm_pose
     return opt
 
 
@@ -557,7 +589,7 @@ def build(args, root=ROOT):
         extra["B"] = (SHEET / "横版完整设定图_02_表情_原图.png").as_posix()
     if args.outfit_ref:
         ref("当次换装参考", args.outfit_ref.resolve())
-    if portrait and args.legs:
+    if portrait and (args.legs or args.leg_right or args.leg_left):
         raise ValueError("头像不使用腿部参数")
     options = rig_options(args, wings)
     if wings:
@@ -565,13 +597,26 @@ def build(args, root=ROOT):
         options["open"] = (100 if args.outfit == "解放态" else
                            presets["半展开"] if args.wing_pose == "激动" else
                            presets.get(args.wing_pose, presets["日常微收"]))
-    body_frame = wings or full or (not portrait and not upper)
+    arms_visible = not portrait or bool(args.arm_right or args.arm_left or options["armPose"] != "自然")
+    body_frame = wings or not portrait or arms_visible
     options["close"] = not body_frame
+    options["upperBody"] = (upper or portrait) and body_frame
+    if arms_visible:
+        lines.append("按同机位四肢结构定肩、肘、腕和手掌朝向，两臂分别追溯至同侧肩关节。"
+                     "上臂、前臂和手掌段长度固定，肘仅在选定的弯曲平面屈伸，前臂转动与腕弯分别处理。"
+                     "抬臂不带动翼根，不反折肘腕或画成软管。手掌与拇指示意只用于朝向，具体五指、接触与衣褶按动作绘制。")
+        checks.insert(0, "核手臂链条：从肩到肘再到腕，按同机位图检查上臂、前臂比例与肘腕方向；逐手检查五指与接触。")
+    if full or (not portrait and not upper):
+        lines.append("腿部按同机位髋、膝、踝和脚掌结构，髋外展与旋转带动同侧腿，膝屈伸不改变股骨或胫骨长度；"
+                     "踝屈伸独立于膝，脚掌顺承重与地面接触，不反折脚踝或将脚尖错转到另一侧。")
+        checks.insert(0, "核髋膝踝的同侧归属、股骨与胫骨长度、足尖方向及支撑面；遮挡部分不补画。")
     lines.append("霜璃双角固定于头部，沿头部中线镜像，角根间距、曲线长度、弧度和分节固定。"
                  "依头部姿态和透视投影，允许远角缩短与角尖自然高低差，不单独拉伸或强行对齐。")
     package = {}
     if not debug:
         required = ["耳根上缘", "耳尖略高", "双角固定于头部", "角尖自然高低差"]
+        if arms_visible:
+            required.extend(["上臂、前臂和手掌段长度固定", "前臂转动与腕弯"])
         if args.view != "背面":
             required.extend(["窗边图", "读书图", "原脸型"])
         if wear_pin:
@@ -596,6 +641,14 @@ def build(args, root=ROOT):
             write_reference(target, options)
             if body_frame:
                 ref("同机位结构草模，核胸廓、双角与可见翼架及四肢透视", target.resolve())
+                if folder and arms_visible and not options["upperBody"]:
+                    arm_detail = folder / "arms.png"
+                    write_reference(arm_detail, dict(options, upperBody=True))
+                    ref("同机位上肢近景，核肩肘腕和手掌朝向", arm_detail.resolve())
+                if folder and (full or (not portrait and not upper)):
+                    leg_detail = folder / "legs.png"
+                    write_reference(leg_detail, dict(options, upperBody=False, lowerBody=True))
+                    ref("同机位下肢近景，核髋膝踝及脚掌朝向", leg_detail.resolve())
             if folder and body_frame:
                 detail = folder / "horns.png"
                 write_reference(detail, dict(options, close=True, cropFromBody=True))
@@ -604,7 +657,10 @@ def build(args, root=ROOT):
             if folder or not body_frame:
                 ref("龙角近景，仅核头部朝向、双角形状与投影", detail.resolve())
             lines.append("只取结构图中可见部位的姿态。龙角近景仅作几何参考，"
-                         "不照搬示意头脸、方向标记、手臂、配色或裁切，保留人物定稿和指定取景。")
+                         "不照搬示意头脸、方向标记、块状手型、配色或裁切，保留人物定稿和指定取景。")
+            if arms_visible:
+                lines.append("同机位上肢结构用于校准关节和前后遮挡；若自动预设与当次动作不符，出图前按动作显式调整关节。"
+                             "不照搬示意手掌形状，人物的五指、关节细节及衣袖按真实形体绘制。")
             checks.append("核实模型头部角度与镜头、动作一致后再传入。")
         if folder:
             generated = references[start:]
@@ -665,6 +721,12 @@ def parse(argv=None):
     p.add_argument("--rig-out", type=Path, help="输出姿态参考 PNG，需 Node.js 18+")
     p.add_argument("--head", type=float, nargs=3, metavar=("转头", "仰头", "歪头"),
                    help="相对胸廓的头部角度，正值依次向本人左转、抬头、向本人左肩倾斜")
+    p.add_argument("--arm-pose", choices=("自动", *ARM_POSES), default="自动",
+                   help="预设起点，显式单侧关节参数优先")
+    p.add_argument("--arm-right", type=float, nargs=6, metavar=("抬臂", "方向", "肘弯", "肘面", "前臂转", "腕弯"))
+    p.add_argument("--arm-left", type=float, nargs=6, metavar=("抬臂", "方向", "肘弯", "肘面", "前臂转", "腕弯"))
+    p.add_argument("--leg-right", type=float, nargs=5, metavar=("髋屈", "外展", "膝屈", "髋外旋", "踝屈"))
+    p.add_argument("--leg-left", type=float, nargs=5, metavar=("髋屈", "外展", "膝屈", "髋外旋", "踝屈"))
     p.add_argument("--torso", type=float, nargs=3, metavar=("扭转", "后仰", "侧倾"))
     p.add_argument("--legs", type=float, nargs=4, metavar=("右髋", "右膝", "左髋", "左膝"))
     p.add_argument("--camera", type=float, nargs=3, metavar=("方位", "仰角", "距离"))
